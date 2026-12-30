@@ -1,0 +1,627 @@
+diff --git a/apps/lab_shell.c b/apps/lab_shell.c
+index 4df477d..a081fc0 100644
+--- a/apps/lab_shell.c
++++ b/apps/lab_shell.c
+@@ -10,7 +10,7 @@
+ #include "sdr_os.h"
+ 
+ #define PROMPT "lte> "
+-enum { line_max = 640, words_max = 8, profile_hex_max = 512 };	/* as scripts/load_sim.py */
++enum { line_max = 640, words_max = 20, profile_hex_max = 512 };	/* as scripts/load_sim.py */
+ 
+ static char line[line_max];
+ static size_t expected;	/* hex characters of the pending SIM upload, 0 = none */
+diff --git a/components/esp_sdr/CMakeLists.txt b/components/esp_sdr/CMakeLists.txt
+index 5d28247..0d6fbb8 100644
+--- a/components/esp_sdr/CMakeLists.txt
++++ b/components/esp_sdr/CMakeLists.txt
+@@ -1,5 +1,5 @@
+ # esp_sdr: the S3 radio driver (a port of ESPARGOS esp-sdr).
+-idf_component_register(SRCS "src/esp_sdr.c" "src/esp_sdr_rx.c" "src/esp_sdr_rx_span.c" "src/esp_sdr_tx.c"
++idf_component_register(SRCS "src/esp_sdr.c" "src/esp_sdr_rx.c" "src/esp_sdr_rx_span.c" "src/esp_sdr_rx_stream.c" "src/esp_sdr_tx.c"
+                        INCLUDE_DIRS "include"
+                        PRIV_INCLUDE_DIRS "src" "../../third_party/esp-sdr"
+                        REQUIRES sdr_os
+diff --git a/components/esp_sdr/include/esp_sdr/esp_sdr.h b/components/esp_sdr/include/esp_sdr/esp_sdr.h
+index 24fccf4..6f7fcf4 100644
+--- a/components/esp_sdr/include/esp_sdr/esp_sdr.h
++++ b/components/esp_sdr/include/esp_sdr/esp_sdr.h
+@@ -38,10 +38,47 @@ int esp_sdr_init(void);
+ /* true once esp_sdr_init() has brought the radio up. Read only (diagnostics that need the radio). */
+ extern bool esp_sdr_ready;
+ 
+-/** Tune the shared LO (below 2210 MHz the PLL runs at 6/5 behind the 5/6 divider). 0, -EINVAL, -EAGAIN, or
++/** The three dump banks as scratch memory between captures: ESP_SDR_SCRATCH_BYTES of internal RAM, 64 KiB aligned.
++ * esp_sdr_scratch_acquire() holds the radio until esp_sdr_scratch_release(): every other esp_sdr call blocks (do not
++ * make any from the same task meanwhile). Each capture and playback writes the banks anew, and staged playback
++ * frames are lost. NULL if a dump engine still owns a bank. */
++#define ESP_SDR_SCRATCH_BYTES 0x30000U
++void *esp_sdr_scratch_acquire(void);
++void esp_sdr_scratch_release(void);
++
++/** Tune the shared LO (below the split, default 2250 MHz, the PLL runs at 6/5 behind the 5/6 divider). 0, -EINVAL, -EAGAIN, or
+  * -ERANGE: tuned but the VCO ended outside its window (still locks ~12 MHz beyond). */
+ int esp_sdr_set_freq(uint32_t mhz);
+ 
++/** Where the 5/6 divider takes over (MHz, 1842..2400; 0 = default 2250) and retune; -ERANGE as esp_sdr_set_freq(). */
++int esp_sdr_set_lo_split(uint32_t mhz);
++uint32_t esp_sdr_get_lo_split(void);
++
++/** Lab access to the analog RF registers (internal I2C blocks 0x62-0x65 and 0x67 only, registers 0-63; the BBPLL is refused).
++ * read: the byte or -EINVAL. Writes last until the next tuning or front-end setup rewrites them. */
++int esp_sdr_i2c_read(unsigned int block, unsigned int reg);
++int esp_sdr_i2c_write(unsigned int block, unsigned int reg, unsigned int value);
++/** esp_sdr_i2c_write without the driver lock, for a helper (e.g. on the other core) acting for a task whose TX or RX
++ * session holds that lock (the session keeps it from begin to end). The I2C critical section is still taken. */
++int esp_sdr_i2c_write_in_session(unsigned int block, unsigned int reg, unsigned int value);
++/** Lab: the BBPLL's ADC clock divider (I2C 0x66 reg 4 bits 3:2, DIV_ADC; 2 at boot). div 0..3, or -1 = back to the
++ * byte read on the first call; pulse = reset the divider (RSTB_DIV_ADC low, then high) while writing. The BBPLL
++ * also clocks the CPU: nothing else in the register is changed. before/after: reg 4 around the write (may be NULL). */
++int esp_sdr_adc_div_set(int div, bool pulse, uint8_t *before, uint8_t *after);
++/** Lab: run the PHY's power-down and power-up (its calibration, as at boot) and set the receiver up again. */
++int esp_sdr_phy_reinit(void);
++/** The RF PLL's VCO-window status after the last tuning (true = inside). */
++bool esp_sdr_pll_in_window(void);
++
++/* VCO range extension (default 1): when the vendor VCO calibration runs out of cap codes at the bottom of the range,
++ * set RF PLL 0x62:2 bit 3 and search the cap code again. This recentres the VCO so the window status reads in-window
++ * down to the real receive floor (~2216 MHz direct, ~1848 MHz divided on COM6; the vendor result reads out of window
++ * from ~2226 / ~1852 though it receives the same); it does not receive lower. 0 off (vendor result only), 1 when out
++ * of window, 2 always (test). Retunes. */
++void esp_sdr_set_vco_ext(int mode);
++/* True if the last tune needed (and got) the extension. */
++bool esp_sdr_vco_ext_used(void);
++
+ /** @return Current LO frequency in MHz. */
+ uint32_t esp_sdr_get_freq(void);
+ 
+diff --git a/components/esp_sdr/include/esp_sdr/esp_sdr_rx.h b/components/esp_sdr/include/esp_sdr/esp_sdr_rx.h
+index 51895fd..6edbaa4 100644
+--- a/components/esp_sdr/include/esp_sdr/esp_sdr_rx.h
++++ b/components/esp_sdr/include/esp_sdr/esp_sdr_rx.h
+@@ -6,6 +6,7 @@
+ #ifndef ESP_SDR_ESP_SDR_RX_H_
+ #define ESP_SDR_ESP_SDR_RX_H_
+ 
++#include <stdbool.h>
+ #include <stddef.h>
+ #include <stdint.h>
+ 
+@@ -37,6 +38,11 @@ int esp_sdr_rx_set_gain(int index);
+ /** Raw low-pass capacitor code 0 (widest) to ESP_SDR_RX_LPF_MAX, or ESP_SDR_RX_LPF_AUTO. 0 or -EINVAL. */
+ int esp_sdr_rx_set_lpf(int code);
+ 
++/** Lab: after every receive front-end setup, set analog register reg of block (0x62-0x65, 0x67) to
++ * (value & keep) | set, and retune now. on = false drops the override (the next tuning restores the vendor value
++ * only if it rewrites that register). 0 or -EINVAL. */
++int esp_sdr_rx_set_override(unsigned int block, unsigned int reg, unsigned int keep, unsigned int set, bool on);
++
+ /** @return Start of the burst words (the last capture's, until the next capture). */
+ uint32_t *esp_sdr_rx_burst_words(void);
+ 
+@@ -79,6 +85,69 @@ int esp_sdr_rx_capture_span_at(enum esp_sdr_rate rate, size_t count, uint64_t at
+ void esp_sdr_rx_span_copy(const struct esp_sdr_rx_span *span, size_t from, size_t count,
+ 			  uint32_t *out);
+ 
++/** What a stream capture did. */
++struct esp_sdr_rx_stream_stats {
++	/** Cycle count just before the engine started. */
++	uint64_t t0;
++	/** Samples handed to the callback, and the run's length in cycles. */
++	uint32_t samples;
++	uint32_t cycles;
++	/** Latest bank switch, in samples past its nominal boundary; and the bank switches. */
++	uint32_t max_lag;
++	uint32_t polls;
++	/** Least time to spare before a switch, in samples (how far ahead of the engine the reader stayed). */
++	uint32_t min_slack;
++	/** 1 when the reader fell behind the engine (the run stops with -EOVERFLOW). */
++	uint32_t overruns;
++};
++
++/** Takes @p count raw words in time order; nonzero stops the stream. The words stay unchanged until @p fn returns
++ * for the next bank (a call whose @p words point into another 64 KiB bank): a DMA started on them must be done by
++ * then. */
++typedef int (*esp_sdr_rx_stream_fn_t)(void *user, const uint32_t *words, size_t count);
++
++/** Continuous capture with interrupts enabled ("unlocked"): the engine visits the capture bank and DAC banks 1 and
++ * 2 in turn, 15360 samples each, and @p fn gets every finished visit in order (one or two calls), after the first
++ * @p skip, until @p total. A bank switch masks interrupts for a few microseconds. @p fn must return within a visit
++ * (512 us at 16 MS/s), less the time to the next switch. Overwrites the DAC banks. 0, -EINVAL, -EAGAIN,
++ * -EOVERFLOW (fell behind: the samples so far are gapless), -EIO (a seam failed its sentinel check),
++ * -ECANCELED (@p fn stopped it). */
++int esp_sdr_rx_stream(enum esp_sdr_rate rate, size_t skip, size_t total, esp_sdr_rx_stream_fn_t fn,
++		      void *user, struct esp_sdr_rx_stream_stats *st);
++
++/** Lane selection (DUMP_CONFIG: four 6-bit fields, each the internal bus byte for one byte of the word) for later
++ * stream captures; 0 restores receive I/Q (Q in bits 9:0, I in 19:10). */
++void esp_sdr_rx_stream_set_lanes(uint32_t config);
++
++/** Diagnostic, receive only: run the dump engine as a ring with raw control bits (DUMP_CTRL, besides RUN and the
++ * circular mode) and lane selection, for us microseconds, and report the rate its write index advances at and what
++ * landed in the capture bank. Overwrites the capture bank. */
++struct esp_sdr_rx_probe {
++	uint32_t rate_hz;    /* words per second written */
++	uint32_t ctrl_read;  /* the control register read back while running */
++	uint32_t sentinels;  /* of the last 1024 words, how many were never written */
++	int32_t dc_i, dc_q;  /* mean of the 10-bit I and Q of the rest */
++	uint32_t power;      /* mean I^2 + Q^2 */
++	uint32_t first[8];   /* raw words */
++	uint32_t poke_read;  /* the poked register read back after the write */
++};
++int esp_sdr_rx_rate_probe(uint32_t ctrl_bits, uint32_t config, uint32_t us, struct esp_sdr_rx_probe *out);
++/** The same with the raw words and register snapshots: @p words gets the last @p nwords (<= 16384) words written;
++ * @p scan_idle / @p scan_run get @p nscan registers from @p scan, before the engine starts and once mid-run. The lane
++ * selection goes back to receive I/Q afterwards. Reads only (besides the dump engine's own registers). */
++struct esp_sdr_rx_probe_req {
++	uint32_t ctrl_bits, config, us;
++	uint32_t *words;
++	uint32_t nwords;
++	const volatile uint32_t *scan;
++	uint32_t nscan;
++	uint32_t *scan_idle, *scan_run;
++	/* Diagnostic write: poke_val into poke_addr (one of the dump engine's registers 0x60033d00..0x60033dfc, not
++	 * DUMP_CTRL or the DAC trigger) for the run, the old value restored after it. 0: none. */
++	uint32_t poke_addr, poke_val;
++};
++int esp_sdr_rx_probe_ex(const struct esp_sdr_rx_probe_req *rq, struct esp_sdr_rx_probe *out);
++
+ /** @return Capture sample rate in Hz, or 0 for an unknown rate. */
+ uint32_t esp_sdr_rx_rate_hz(enum esp_sdr_rate rate);
+ 
+diff --git a/components/esp_sdr/include/esp_sdr/esp_sdr_tx.h b/components/esp_sdr/include/esp_sdr/esp_sdr_tx.h
+index d3af98e..ae84334 100644
+--- a/components/esp_sdr/include/esp_sdr/esp_sdr_tx.h
++++ b/components/esp_sdr/include/esp_sdr/esp_sdr_tx.h
+@@ -55,6 +55,26 @@ void esp_sdr_tx_loop_end(void);
+  * -ETIMEDOUT (a bank did not finish). */
+ int esp_sdr_tx_fire_frame(const size_t counts[3], uint32_t target_cycle);
+ 
++/** Fill @p n words of a stream at stream sample @p first (bank k holds stream samples k * stride .. + unit - 1,
++ * stride = unit + the seam hole; see esp_sdr_tx_fire_stream). Runs with interrupts enabled, between seams. */
++typedef void (*esp_sdr_tx_fill_fn)(void *user, uint32_t *dst, uint32_t first, size_t n);
++
++struct esp_sdr_tx_stream_stats {
++	uint32_t banks;     /* banks played */
++	uint32_t chunks;    /* fill calls */
++	uint32_t max_chunk; /* longest fill call, cycles */
++	uint32_t min_slack; /* least time, cycles, from a bank's fill finishing to its seam (banks after the first three) */
++	uint32_t stride;    /* stream samples a bank: unit + the seam hole */
++};
++
++/* Play @p nbanks banks of @p unit samples back to back in an open TX session (after esp_sdr_tx_cpu_own), with the
++ * three DAC banks in rotation: one plays, the next is armed, @p fn refills the third in pieces of up to @p chunk
++ * words between the seams. Banks 0..2 are filled before the first plays. The seams are those of
++ * esp_sdr_tx_fire_frame (a hole of ESP_SDR_SEAM_CYCLES), so stream sample s goes out s DAC periods after the first.
++ * 0, -EINVAL, -EOVERFLOW (a bank was not filled in time: playback stopped after the previous one), -ETIMEDOUT. */
++int esp_sdr_tx_fire_stream(size_t unit, uint32_t nbanks, size_t chunk, esp_sdr_tx_fill_fn fn, void *user,
++			   struct esp_sdr_tx_stream_stats *st);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/components/esp_sdr/src/esp_sdr.c b/components/esp_sdr/src/esp_sdr.c
+index 2cf979c..bf6c79b 100644
+--- a/components/esp_sdr/src/esp_sdr.c
++++ b/components/esp_sdr/src/esp_sdr.c
+@@ -9,6 +9,7 @@
+ #include <string.h>
+ 
+ #include <esp_phy_init.h>
++#include <esp_rom_sys.h>
+ #include <esp_private/periph_ctrl.h>
+ 
+ /* Upstream helpers, used unmodified. */
+@@ -36,12 +37,35 @@ static bool is_channel(uint32_t mhz)
+ 	return (mhz >= 2412U && mhz <= 2472U && (mhz - 2412U) % 5U == 0U) || mhz == 2484U;
+ }
+ 
+-/* LO plan: the VCO does not reach below ~2130-2180 MHz, so below 2210 MHz the 5/6 divider is always better. */
+-#define LO_DIVIDER_BELOW_MHZ 2210U
++/* LO plan: below the split the PLL runs at 6/5 behind the 5/6 divider. The direct VCO receives down to ~2216 MHz on
++ * the COM6 S3 (2026-12-27; lost at 2212; upstream saw ~2130-2180 on others), so the split leaves a margin above that
++ * edge; the divided path runs the PLL up to 6/5 of the split (works to 2340 MHz) and down to ~1848 MHz. */
++#define LO_SPLIT_DEFAULT_MHZ 2250U
++static uint32_t lo_split_mhz = LO_SPLIT_DEFAULT_MHZ;
++
++static bool pll_in_window(void);
+ 
+ bool esp_sdr_lo_divided(void)
+ {
+-	return esp_sdr_freq_mhz < LO_DIVIDER_BELOW_MHZ;
++	return esp_sdr_freq_mhz < lo_split_mhz;
++}
++
++int esp_sdr_set_lo_split(uint32_t mhz)
++{
++	int ret;
++
++	if (mhz != 0U && (mhz < 1842U || mhz > 2400U)) return -EINVAL;
++	sdr_mutex_lock(&esp_sdr_lock);
++	lo_split_mhz = mhz ? mhz : LO_SPLIT_DEFAULT_MHZ;
++	ret = esp_sdr_ready ? esp_sdr_retune() : 0;
++	if (ret == 0 && esp_sdr_ready && !pll_in_window()) ret = -ERANGE;
++	sdr_mutex_unlock(&esp_sdr_lock);
++	return ret;
++}
++
++uint32_t esp_sdr_get_lo_split(void)
++{
++	return lo_split_mhz;
+ }
+ 
+ /* RF PLL status after calibration (I2C block 0x62): bits 3:2 = 0 inside the VCO window, 1 below, 2 above (the
+@@ -152,7 +176,7 @@ int32_t esp_sdr_get_lo_residual_hz(void)
+ 
+ int32_t esp_sdr_lo_residual_at_hz(uint32_t mhz)
+ {
+-	const bool divided = mhz < LO_DIVIDER_BELOW_MHZ;
++	const bool divided = mhz < lo_split_mhz;
+ 	const uint32_t pll_khz = mhz * (divided ? 1200U : 1000U);
+ 	int64_t exact;
+ 	const int32_t khz = esp_sdr_pll_khz((uint64_t)pll_khz * 1000U, pll_khz, &exact);
+@@ -160,6 +184,70 @@ int32_t esp_sdr_lo_residual_at_hz(uint32_t mhz)
+ 	return (int32_t)(divided ? err * 5 / 6 : err);
+ }
+ 
++/* VCO range extension. The VCO cap code is 9 bits (0x62:1 = cap[7:0], 0x62:2 bit 4 = cap[8]); only codes up to 0x17f
++ * are distinct (0x180-0x1ff repeat the last 32-code section), so the vendor search pins at 0x17f near the bottom of the
++ * VCO range and the window status (0x62:12) reads "below" from ~2226 MHz on COM6. That status is not lock: reception
++ * stays identical down to ~2216 MHz direct (~1848 MHz divided) and is lost at 2212 (1844) either way (433-module tones,
++ * 2026-12-27). 0x62:2 bit 3 (clear in the vendor value 0x?7) adds ~14 cap codes of capacitance; with it the search
++ * finds a mid-window code down to that same real floor, so the status (and -ERANGE) tells the truth there. It does not
++ * receive any lower; no other 0x62:2 bit or 0x62:7 value (status, reads back 07) helped. */
++#define RFPLL_CAP_HI_BIT   0x10U
++#define RFPLL_EXT_BIT      0x08U
++static int vco_ext_mode = 1;   /* 0 off, 1 when out of window, 2 always (test) */
++static bool vco_ext_used;
++
++static int vco_status(void)
++{
++	return (int)((rx_lo_read(RFPLL_BLOCK, RX_LO_HOST, RFPLL_STATUS_REG) & RFPLL_STATUS_VCO) >> 2);
++}
++
++static void vco_set_cap(unsigned int r2, unsigned int cap)
++{
++	rx_lo_write(RFPLL_BLOCK, RX_LO_HOST, 2U, (r2 & ~RFPLL_CAP_HI_BIT) | ((cap >> 8) ? RFPLL_CAP_HI_BIT : 0U));
++	rx_lo_write(RFPLL_BLOCK, RX_LO_HOST, 1U, cap & 0xFFU);
++}
++
++/* Called with the regi2c lock held after a tune that ended out of window. True if the extension found a window. */
++static bool vco_extend(void)
++{
++	const unsigned int r1 = rx_lo_read(RFPLL_BLOCK, RX_LO_HOST, 1U), r2 = rx_lo_read(RFPLL_BLOCK, RX_LO_HOST, 2U);
++	const unsigned int base = (r2 & ~RFPLL_CAP_HI_BIT) | RFPLL_EXT_BIT;
++	int best_lo = -1, best_n = 0, run_lo = -1;
++
++	for (int cap = 0x17F; cap >= 0; cap--) {   /* the window is near the top of the range down here */
++		vco_set_cap(base, (unsigned int)cap);
++		esp_rom_delay_us(20);
++		const int st = vco_status();
++		if (st == 0) {
++			if (run_lo < 0) run_lo = cap;   /* run is [cap, run_lo] */
++			if (run_lo - cap + 1 > best_n) best_n = run_lo - cap + 1, best_lo = cap;
++		} else {
++			run_lo = -1;
++			if (st == 1 && best_n) break;   /* below the window: lower cap codes stay below */
++		}
++	}
++	if (best_n == 0) {
++		vco_set_cap(r2, ((r2 & RFPLL_CAP_HI_BIT) ? 0x100U : 0U) | r1);   /* back to the vendor result */
++		return false;
++	}
++	vco_set_cap(base, (unsigned int)(best_lo + best_n / 2));
++	esp_rom_delay_us(50);
++	return vco_status() == 0;
++}
++
++void esp_sdr_set_vco_ext(int mode)
++{
++	sdr_mutex_lock(&esp_sdr_lock);
++	vco_ext_mode = mode;
++	if (esp_sdr_ready) (void)esp_sdr_retune();
++	sdr_mutex_unlock(&esp_sdr_lock);
++}
++
++bool esp_sdr_vco_ext_used(void)
++{
++	return vco_ext_used;
++}
++
+ void esp_sdr_tune(void)
+ {
+ 	bool divided = esp_sdr_lo_divided();
+@@ -181,6 +269,12 @@ void esp_sdr_tune(void)
+ 	} else {
+ 		set_chanfreq(channel ? esp_sdr_freq_mhz : CAL_CHANNEL_MHZ, 0);
+ 		if (!channel) set_rf_freq_offset(0, plan.mhz, plan.offset_khz);
++		vco_ext_used = false;
++		if (vco_ext_mode) {
++			regi2c_enter_critical();
++			if (vco_ext_mode == 2 || vco_status() != 0) vco_ext_used = vco_extend();
++			regi2c_exit_critical();
++		}
+ 		if (g_fl.on) {
+ 			esp_sdr_pll_prof_save(esp_sdr_freq_mhz);   /* cache for next time */
+ 		}
+@@ -237,6 +331,111 @@ out:
+ 	return ret;
+ }
+ 
++void *esp_sdr_scratch_acquire(void)
++{
++	sdr_mutex_lock(&esp_sdr_lock);
++	/* Captures and playback hand the banks back (MAC_DUMP_USAGE restored); one still assigned reads as garbage. */
++	if ((DUMP_USAGE_READ() & (GENMASK(DUMP_BANKS - 1U, 0) << DUMP_USAGE_S)) != 0U) {
++		sdr_mutex_unlock(&esp_sdr_lock);
++		return NULL;
++	}
++	return (void *)DUMP_BANK0_ADDR;
++}
++
++void esp_sdr_scratch_release(void)
++{
++	sdr_mutex_unlock(&esp_sdr_lock);
++}
++
++/* Analog RF blocks open to esp_sdr_i2c_*: RF PLL 0x62/0x63, LO 0x64/0x65, baseband 0x67. Never 0x66 (BBPLL,
++ * the CPU clock) or the others (bias, SAR ADC, digital regulators). */
++static bool i2c_block_ok(unsigned int block)
++{
++	return (block >= 0x62U && block <= 0x65U) || block == 0x67U;
++}
++
++int esp_sdr_i2c_read(unsigned int block, unsigned int reg)
++{
++	unsigned int v;
++
++	if (!i2c_block_ok(block) || reg > 63U) return -EINVAL;
++	sdr_mutex_lock(&esp_sdr_lock);
++	regi2c_enter_critical();
++	v = rx_lo_read(block, RX_LO_HOST, reg);
++	regi2c_exit_critical();
++	sdr_mutex_unlock(&esp_sdr_lock);
++	return (int)(v & 0xffU);
++}
++
++int esp_sdr_i2c_write(unsigned int block, unsigned int reg, unsigned int value)
++{
++	if (!i2c_block_ok(block) || reg > 63U || value > 0xffU) return -EINVAL;
++	sdr_mutex_lock(&esp_sdr_lock);
++	regi2c_enter_critical();
++	rx_lo_write(block, RX_LO_HOST, reg, value);
++	regi2c_exit_critical();
++	sdr_mutex_unlock(&esp_sdr_lock);
++	return 0;
++}
++
++int esp_sdr_i2c_write_in_session(unsigned int block, unsigned int reg, unsigned int value)
++{
++	if (!i2c_block_ok(block) || reg > 63U || value > 0xffU) return -EINVAL;
++	regi2c_enter_critical();
++	rx_lo_write(block, RX_LO_HOST, reg, value);
++	regi2c_exit_critical();
++	return 0;
++}
++
++/* BBPLL (I2C block 0x66) reg 4: RSTB_DIV_ADC bit 0, MODE_HF bit 1, DIV_ADC bits 3:2, DIV_DAC bit 4, DIV_CPU bit 5
++ * (ESP-IDF regi2c_bbpll.h; IDF writes 0x6B at 480 MHz). Only DIV_ADC and its divider reset are touched. */
++#define BBPLL_BLOCK    0x66U
++#define BBPLL_REG4     4U
++#define BBPLL_DIV_ADC  0x0cU
++#define BBPLL_RSTB_ADC 0x01U
++static int bbpll_r4_saved = -1;
++
++int esp_sdr_adc_div_set(int div, bool pulse, uint8_t *before, uint8_t *after)
++{
++	if (div > 3) return -EINVAL;
++	sdr_mutex_lock(&esp_sdr_lock);
++	regi2c_enter_critical();
++	const unsigned int v = rx_lo_read(BBPLL_BLOCK, RX_LO_HOST, BBPLL_REG4) & 0xffU;
++	if (bbpll_r4_saved < 0) bbpll_r4_saved = (int)v;
++	const unsigned int nv = div < 0 ? (unsigned int)bbpll_r4_saved
++					: (v & ~BBPLL_DIV_ADC) | ((unsigned int)div << 2);
++	if (pulse) rx_lo_write(BBPLL_BLOCK, RX_LO_HOST, BBPLL_REG4, nv & ~BBPLL_RSTB_ADC);
++	rx_lo_write(BBPLL_BLOCK, RX_LO_HOST, BBPLL_REG4, nv);
++	const unsigned int a = rx_lo_read(BBPLL_BLOCK, RX_LO_HOST, BBPLL_REG4) & 0xffU;
++	regi2c_exit_critical();
++	sdr_mutex_unlock(&esp_sdr_lock);
++	if (before) *before = (uint8_t)v;
++	if (after) *after = (uint8_t)a;
++	return 0;
++}
++
++bool esp_sdr_pll_in_window(void)
++{
++	bool ok;
++
++	sdr_mutex_lock(&esp_sdr_lock);
++	ok = pll_in_window();
++	sdr_mutex_unlock(&esp_sdr_lock);
++	return ok;
++}
++
++int esp_sdr_phy_reinit(void)
++{
++	if (!esp_sdr_ready) return -EAGAIN;
++	sdr_mutex_lock(&esp_sdr_lock);
++	esp_phy_disable(PHY_MODEM_WIFI);
++	esp_phy_enable(PHY_MODEM_WIFI);
++	phy_wifi_enable_set(1);
++	esp_sdr_rx_prepare();
++	sdr_mutex_unlock(&esp_sdr_lock);
++	return 0;
++}
++
+ int esp_sdr_retune(void)
+ {
+ 	if (!esp_sdr_ready) return -EAGAIN;
+diff --git a/components/esp_sdr/src/esp_sdr_priv.h b/components/esp_sdr/src/esp_sdr_priv.h
+index 1596323..d9f2351 100644
+--- a/components/esp_sdr/src/esp_sdr_priv.h
++++ b/components/esp_sdr/src/esp_sdr_priv.h
+@@ -122,7 +122,7 @@ int32_t esp_sdr_pll_khz(uint64_t want_hz, uint32_t base_khz, int64_t *exact_hz);
+ void esp_sdr_tuned(int64_t pll_err_hz, bool divided);
+ /* Tune the LO to esp_sdr_freq_mhz (plus offset). */
+ void esp_sdr_tune(void);
+-/* The LO plan puts esp_sdr_freq_mhz behind the 5/6 divider (below 2210 MHz). */
++/* The LO plan puts esp_sdr_freq_mhz behind the 5/6 divider (below esp_sdr_get_lo_split()). */
+ bool esp_sdr_lo_divided(void);
+ /* Back to the resting RX-ready state after a tuning change; lock held. */
+ int esp_sdr_retune(void);
+diff --git a/components/esp_sdr/src/esp_sdr_rx.c b/components/esp_sdr/src/esp_sdr_rx.c
+index 15d9adc..250f839 100644
+--- a/components/esp_sdr/src/esp_sdr_rx.c
++++ b/components/esp_sdr/src/esp_sdr_rx.c
+@@ -60,6 +60,30 @@ bool esp_sdr_rx_gain_refresh(void)
+ 	return esp_sdr_rx_gain_refresh_after(GAIN_REFRESH_MS);
+ }
+ 
++/* Lab override of one analog register, applied after every front-end setup (esp_sdr_rx_set_override()). */
++static struct { bool on; uint8_t block, reg, keep, set; } rx_ovr;
++
++int esp_sdr_rx_set_override(unsigned int block, unsigned int reg, unsigned int keep, unsigned int set, bool on)
++{
++	if (on && (!((block >= 0x62U && block <= 0x65U) || block == 0x67U) || reg > 63U || keep > 0xffU || set > 0xffU))
++		return -EINVAL;
++	sdr_mutex_lock(&esp_sdr_lock);
++	rx_ovr.on = on, rx_ovr.block = (uint8_t)block, rx_ovr.reg = (uint8_t)reg, rx_ovr.keep = (uint8_t)keep,
++	rx_ovr.set = (uint8_t)set;
++	const int ret = esp_sdr_ready ? esp_sdr_retune() : 0;
++	sdr_mutex_unlock(&esp_sdr_lock);
++	return ret;
++}
++
++static void rx_override_apply(void)
++{
++	if (!rx_ovr.on) return;
++	regi2c_enter_critical();
++	const unsigned int v = rx_lo_read(rx_ovr.block, RX_LO_HOST, rx_ovr.reg);
++	rx_lo_write(rx_ovr.block, RX_LO_HOST, rx_ovr.reg, (v & rx_ovr.keep) | rx_ovr.set);
++	regi2c_exit_critical();
++}
++
+ static void rx_front_end(bool retune, uint32_t settle_us)
+ {
+ 	if (retune) esp_sdr_tune();
+@@ -74,6 +98,7 @@ static void rx_front_end(bool retune, uint32_t settle_us)
+ 	regi2c_enter_critical();
+ 	rx_lo_select(esp_sdr_lo_divided());
+ 	regi2c_exit_critical();
++	rx_override_apply();
+ 	lpf_apply();
+ 	sdr_busy_wait_us(settle_us);
+ }
+diff --git a/components/esp_sdr/src/esp_sdr_tx.c b/components/esp_sdr/src/esp_sdr_tx.c
+index 2e4fac0..246e069 100644
+--- a/components/esp_sdr/src/esp_sdr_tx.c
++++ b/components/esp_sdr/src/esp_sdr_tx.c
+@@ -289,3 +289,108 @@ int esp_sdr_tx_fire_frame(const size_t counts[3], uint32_t target_cycle)
+ {
+ 	return fire_frame_exact(counts, target_cycle);
+ }
++
++/* The streamed frame: the staged frame's seams, banks in rotation, refilled between seams. Bank k is armed at
++ * A_k = A_0 + k (unit cps + seam) (playback starts at the arming write) and triggered 20 us later, interrupts masked
++ * from 2 us before A_k to its trigger, as in fire_frame_exact. Stream bank b may be filled once bank b - 3 is done,
++ * i.e. after bank b - 2 was armed. */
++__attribute__((noinline, section(".iram1.sdr_stream")))
++int esp_sdr_tx_fire_stream(size_t unit, uint32_t nbanks, size_t chunk, esp_sdr_tx_fill_fn fn, void *user,
++			   struct esp_sdr_tx_stream_stats *st)
++{
++	const uint32_t rate_hz = esp_sdr_tx_rate_hz(dac_rate);
++	const uint32_t cps = rate_hz != 0U ? sdr_cycles_per_sec() / rate_hz : 0U;
++	const uint32_t guard = sdr_us_to_cycles(20), pre = sdr_us_to_cycles(2);
++	const uint32_t timeout = sdr_us_to_cycles(DUMP_TIMEOUT_US);
++	const uint32_t rate = dac_rate == ESP_SDR_RATE_80MSPS ? DAC_CTRL_80MSPS : 0U;
++	struct esp_sdr_tx_stream_stats s = {0};
++	uint32_t bank[3], ready[3] = {0}, t, k, fb, fj = 0;
++	uint32_t *buf[3];
++	bool done = true;
++	int ret = 0;
++
++	if (fn == NULL || unit < ESP_SDR_SAMPLES_MIN || unit > ESP_SDR_SAMPLES_MAX || nbanks == 0U || chunk < 16U ||
++	    cps == 0U)
++		return -EINVAL;
++	s.stride = (uint32_t)unit + ESP_SDR_SEAM_CYCLES / cps;
++	s.min_slack = UINT32_MAX;
++	const uint32_t ctrl = DUMP_CTRL_RUN | rate | FIELD_PREP(DUMP_CTRL_COUNT, unit);
++	const uint32_t period = (uint32_t)unit * cps + ESP_SDR_SEAM_CYCLES;
++	for (int i = 0; i < 3; i++) {
++		size_t words;
++
++		buf[i] = esp_sdr_dac_buf(i, &words);
++		bank[i] = dac_bank_select_value(i);
++	}
++	for (fb = 0; fb < 3U && fb < nbanks; fb++) fn(user, buf[fb], fb * s.stride, unit);
++
++	/* Bank 0 */
++	t = sdr_cycles32() + guard + pre + sdr_us_to_cycles(10);
++	while ((int32_t)(t - guard - pre - sdr_cycles32()) > 0) {
++	}
++	{
++		const sdr_irq_state_t key = sdr_irq_mask();
++
++		(void)staged_arm_at(t - guard, bank[0], ctrl);
++		(void)staged_fire(t, ctrl, ctrl | DUMP_CTRL_TRIGGER);
++		sdr_irq_restore(key);
++	}
++	s.banks = 1;
++	for (k = 0; k + 1U < nbanks;) {
++		const uint32_t tn = t + period, spin = tn - guard - pre;
++
++		/* Fill the next piece if this bank may be filled and the piece ends before the seam's spin. */
++		if (fb < nbanks && fb <= k + 2U &&
++		    (int32_t)(spin - sdr_cycles32() - s.max_chunk - sdr_us_to_cycles(2)) > 0) {
++			const size_t n = unit - fj < chunk ? unit - fj : chunk;
++			const uint32_t c0 = sdr_cycles32();
++
++			fn(user, buf[fb % 3U] + fj, fb * s.stride + fj, n);
++			const uint32_t c1 = sdr_cycles32();
++			if (c1 - c0 > s.max_chunk) s.max_chunk = c1 - c0;
++			s.chunks++;
++			fj += (uint32_t)n;
++			if (fj == unit) {
++				ready[fb % 3U] = c1;
++				fb++;
++				fj = 0;
++			}
++			continue;
++		}
++		if (fb <= k + 1U) { /* the next bank is not complete: stop after this one */
++			ret = -EOVERFLOW;
++			break;
++		}
++		if (k + 1U >= 3U && (uint32_t)(spin - ready[(k + 1U) % 3U]) < s.min_slack)
++			s.min_slack = spin - ready[(k + 1U) % 3U];
++		while ((int32_t)(spin - sdr_cycles32()) > 0) {
++		}
++		{
++			const sdr_irq_state_t key = sdr_irq_mask();
++
++			done = staged_rearm(tn - guard, timeout / 8U, bank[(k + 1U) % 3U], ctrl, tn,
++					    ctrl | DUMP_CTRL_TRIGGER);
++			if (done) (void)staged_fire(tn, ctrl, ctrl | DUMP_CTRL_TRIGGER);
++			sdr_irq_restore(key);
++		}
++		if (!done) {
++			ret = -ETIMEDOUT;
++			break;
++		}
++		t = tn;
++		k++;
++		s.banks++;
++	}
++	/* The last bank armed plays out; wait for its DONE. */
++	{
++		const uint32_t c0 = sdr_cycles32();
++
++		do {
++			done = (REG_READ(DAC_TRIG_REG) & DUMP_CTRL_DONE) != 0U;
++		} while (!done && (int32_t)(sdr_cycles32() - c0 - timeout) < 0);
++	}
++	if (ret == 0 && !done) ret = -ETIMEDOUT;
++	if (s.min_slack == UINT32_MAX) s.min_slack = 0;
++	if (st != NULL) *st = s;
++	return ret;
++}

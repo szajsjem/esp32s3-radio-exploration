@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+*.npy
+*.jsonl
+build/
+sdkconfig
+sdkconfig.old

@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32-S3 radio map</title>
+<meta name="claude:search" content="A block diagram of the ESP32-S3 radio reconstructed from register measurements: antenna, LNA, mixer, analog gain, RX low-pass, ADC, digital front end and dump engine, the TX tone generator, DAC and DAC-to-ADC loopback, and the RF PLL (VCO, cap calibration, sigma-delta divider) and LO divider that feed the mixers. Below it are the tuning range, retune timing, low-pass corners and per-block register tables. Also known as a signal chain, RF block diagram or register map.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#121212,#ececea);--mut:light-dark(#55554f,#a6a6a0);--pl:light-dark(#e4e4e0,#2a2a28);--card:light-dark(#ffffff,#212120);--rule:light-dark(#c9c9c4,#3b3b38);--y:#ffe600}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.pl{background:var(--pl)}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;margin:0 0 12px;font-weight:700}
+h2{font-size:26px;line-height:1.15;margin:0 0 6px;font-weight:700}
+h3{font-size:18px;margin:26px 0 6px}
+p{max-width:70ch;margin:0 0 12px}
+.lead{font-size:18px;max-width:72ch}
+.mut{color:var(--mut)}
+.scroll{overflow-x:auto}
+nav{display:flex;gap:6px 18px;flex-wrap:wrap;font-size:15px;margin-top:14px}
+nav a,a{color:inherit}
+.kf{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:18px 28px;margin-top:22px}
+.kf b{display:block;white-space:nowrap;font-size:clamp(22px,2.4vw,28px);line-height:1.1;font-weight:700}
+.kf span{font-size:14px;color:var(--mut)}
+.kf div:first-child b{box-shadow:inset 0 -.38em var(--y)}
+figure{margin:20px 0 0}
+figcaption{font-size:14px;color:var(--mut);max-width:80ch;margin-top:8px}
+.fig{overflow-x:auto;background:var(--card);border:1px solid var(--rule)}
+.fig svg{display:block;width:100%;min-width:1080px;height:auto;color:var(--ink)}
+svg .b{fill:var(--card);stroke:currentColor;stroke-width:1.5}
+svg .d{stroke-dasharray:6 4}
+svg .u{stroke-dasharray:2 3}
+svg .c{fill:var(--pl);stroke:none}
+svg .w{fill:none;stroke:currentColor;stroke-width:1.6}
+svg .dot{fill:currentColor}
+svg .hl{fill:none;stroke:var(--y);stroke-width:9;stroke-linecap:round;stroke-linejoin:round}
+svg .t{font:600 15px "Hanken Grotesk",system-ui,sans-serif;fill:currentColor}
+svg .s{font:400 12.5px "Hanken Grotesk",system-ui,sans-serif;fill:var(--mut)}
+svg a:hover .b,svg a:focus .b{stroke-width:3}
+.rng{position:relative;height:30px;margin:4px 0}
+.rng i{position:absolute;top:6px;height:18px;background:var(--ink);border-radius:2px;min-width:3px}
+.rng i.v{background:var(--mut)}
+.rng i.y{background:var(--y)}
+.row{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:12px;align-items:center;font-size:14px}
+.ax{position:relative;height:20px;font-size:13px;color:var(--mut)}
+.ax span{position:absolute;transform:translateX(-50%)}
+.split{position:absolute;top:-6px;bottom:-6px;border-left:2px dashed var(--ink)}
+.bar{height:18px;background:var(--ink);border-radius:2px}
+.bar.y{background:var(--y)}
+.bar.v{background:var(--mut)}
+.tm .row{grid-template-columns:minmax(0,240px) minmax(0,1fr) 92px}
+.tm .row b{font-weight:600;text-align:right}
+.lp .bar{position:relative}
+.lp .track{position:relative}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:12px 48px}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:6px 8px 6px 0}
+td{border-bottom:1px solid var(--rule);padding:6px 8px 6px 0;vertical-align:top}
+td:first-child{white-space:nowrap;font-weight:600}
+.mk td:nth-child(2){text-align:center;width:3em}
+ol.steps{list-style:none;padding:0;margin:16px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px 28px;counter-reset:s}
+ol.steps li{counter-increment:s;border-top:2px solid var(--ink);padding-top:8px;font-size:15px}
+ol.steps li::before{content:"Step " counter(s);display:block;font-weight:700}
+.no{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px 40px}
+.no li{border-top:2px solid var(--ink);padding-top:8px}
+.no b{display:block}
+code{font-size:.92em;overflow-wrap:anywhere}
+html{scroll-padding-top:20px}
+@media(max-width:600px){table{font-size:13px}.row,.tm .row{grid-template-columns:1fr}.tm .row b{text-align:left}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6em;text-align:start;white-space:normal;width:auto}.stack td::before{content:attr(data-l);float:inline-start;width:5.5em;margin-inline-start:-6em;color:var(--mut);font-weight:400}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+<div class="in">
+<h1>ESP32-S3 radio map</h1>
+<p class="lead">One VCO (2199–2842 MHz), an optional 5/6 divider and one sigma-delta word set the LO of both mixers; the receiver tunes 1832.5–2842 MHz. After the mixer the RX low-pass boots at code 0, which filters nothing out to ±20 MHz; the ADC runs at 80 MS/s and the dump engine only picks bytes, so tones fold modulo the tap rate. The vendor's DAC→ADC loopback enters ahead of that low-pass, which made its response measurable.</p>
+<div class="kf">
+<div><b>1832.5–2842 MHz</b><span>receive LO, divided + direct, VCO forced</span></div>
+<div><b>457.76 Hz</b><span>SDM step, 30 MHz / 2<sup>16</sup></span></div>
+<div><b>±13 MHz</b><span>hop on one cap code, word only</span></div>
+<div><b>3.85 → 1.70 µs</b><span>loop settling, vendor → fastest</span></div>
+<div><b>7.5 MHz</b><span>−3 dB at LPF code 3e; code 0 at boot: none</span></div>
+<div><b>80 / 40 / 16 MS/s</b><span>the only sample taps, no digital filter</span></div>
+</div>
+<nav class="scroll" aria-label="Sections"><a href="#chain">Signal chain</a><a href="#range">Tuning range</a><a href="#timing">Retune timing</a><a href="#r62">0x62 VCO</a><a href="#r63">0x63 SDM</a><a href="#r65">0x64/0x65 LO</a><a href="#r67">0x67 baseband</a><a href="#lbk">Loopback</a><a href="#fe">Digital FE</a><a href="#clk">Clock and dump</a><a href="#absent">Not there</a></nav>
+</div>
+</header>
+
+<section class="band pl" id="chain">
+<div class="in">
+<h2>Signal chain and LO</h2>
+<p class="mut">Click a block for its registers. Measured on COM6 (ESP32-S3R8, receive) and COM7 (ESP32-S3-Matrix, transmit), 22–29 Dec 2026. Loopback and FE scans ran on COM6 with the RF in receive mode.</p>
+<figure>
+<div class="fig">
+<svg viewBox="0 0 1340 800" role="img" aria-label="ESP32-S3 radio block diagram. Receive: antenna and T/R switch, LNA, I/Q mixer, analog gain stage, a summing point where the DAC loopback enters, the 0x67 RX low-pass and DC trim, the ADC, the digital front end with DC, IQ correction and attenuation, and the dump engine. Transmit: FE tone generator, DAC, TX baseband powered by pbus row 1, a TX low-pass with no measured effect, the TX mixer and PA. Both mixers take their LO from the 0x65 path, which passes the RF PLL output directly or through a 5/6 divider. The PLL is a 40 MHz reference, phase detector and charge pump, loop filter and VCO with a sigma-delta feedback divider in 0x63 and a cap search in 0x62. A 40 MHz crystal feeds the PLL reference and the BBPLL that clocks the ADC.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+</defs>
+
+<!-- PLL container -->
+<rect class="c" x="120" y="410" width="680" height="315" rx="6"/>
+<text class="t" x="138" y="436">RF PLL <tspan class="s">0x62 VCO + calibration · 0x63 sigma-delta · regs wrap at 32</tspan></text>
+
+<!-- LO highlights (under the wires) -->
+<path class="hl" d="M685,455 V336 H490"/>
+<path class="hl" d="M420,296 V234"/>
+<path class="hl" d="M420,282 H462 V226 a16,16 0 0 1 0,-32 V140 H420 V108"/>
+
+<!-- antenna -->
+<path class="w" d="M55,150 V100 M38,78 L55,100 L72,78"/>
+<text class="s" x="55" y="178" text-anchor="middle">antenna</text>
+<path class="w" d="M55,150 H100"/>
+
+<!-- T/R -->
+<rect class="b d" x="100" y="50" width="90" height="200" rx="4"/>
+<text class="t" x="145" y="144" text-anchor="middle">Match</text>
+<text class="t" x="145" y="162" text-anchor="middle">T/R</text>
+
+<!-- TX row (flows right to left) -->
+<polygon class="b d" points="230,80 300,52 300,108"/>
+<text class="t" x="282" y="85" text-anchor="middle">PA</text>
+<path class="w" d="M230,80 H190" marker-end="url(#ar)"/>
+<circle class="b d" cx="420" cy="80" r="24"/>
+<path class="w" d="M403,63 L437,97 M437,63 L403,97"/>
+<path class="w" d="M396,80 H300" marker-end="url(#ar)"/>
+<a href="#r67"><rect class="b u" x="480" y="52" width="120" height="56" rx="4"/>
+<text class="t" x="492" y="75">TX low-pass?</text><text class="s" x="492" y="94">0x67 r12–15: none</text></a>
+<path class="w" d="M480,80 H444" marker-end="url(#ar)"/>
+<a href="#lbk"><rect class="b" x="680" y="52" width="140" height="56" rx="4"/>
+<text class="t" x="692" y="75">TX baseband</text><text class="s" x="692" y="94">pbus row 1 b4–6: on</text></a>
+<path class="w" d="M680,80 H600" marker-end="url(#ar)"/>
+<a href="#fe"><rect class="b" x="850" y="52" width="110" height="56" rx="4"/>
+<text class="t" x="860" y="75">DAC</text><text class="s" x="860" y="94">clk 0x110 b17:16</text></a>
+<path class="w" d="M850,80 H820" marker-end="url(#ar)"/>
+<a href="#lbk"><rect class="b" x="990" y="52" width="150" height="56" rx="4"/>
+<text class="t" x="1002" y="75">Tone generator</text><text class="s" x="1002" y="94">F × 39.06 kHz</text></a>
+<path class="w" d="M990,80 H960" marker-end="url(#ar)"/>
+<path class="w" d="M1180,80 H1140" marker-end="url(#ar)"/>
+<text class="s" x="1186" y="76">or DMA samples</text><text class="s" x="1186" y="92">(COM7 chirp_tx)</text>
+
+<!-- loopback -->
+<circle class="dot" cx="640" cy="80" r="3.5"/>
+<path class="w" d="M640,80 V196" marker-end="url(#ar)"/>
+<text class="s" x="648" y="130">loopback: 0x67 r0 b6</text>
+<text class="s" x="648" y="146">pbus row 4 path · row 5 gain</text>
+
+<!-- RX row -->
+<path class="w" d="M190,210 H230" marker-end="url(#ar)"/>
+<polygon class="b d" points="230,182 230,238 300,210"/>
+<text class="t" x="254" y="215" text-anchor="middle">LNA</text>
+<text class="s" x="265" y="258" text-anchor="middle">pbus row 0 b8</text>
+<path class="w" d="M300,210 H396" marker-end="url(#ar)"/>
+<circle class="b d" cx="420" cy="210" r="24"/>
+<path class="w" d="M403,193 L437,227 M437,193 L403,227"/>
+<text class="s" x="420" y="176" text-anchor="middle">I/Q mixer</text>
+<path class="w" d="M444,204 H480 M444,216 H480" marker-end="url(#ar)"/>
+<a href="#r67"><rect class="b u" x="480" y="160" width="120" height="100" rx="4"/>
+<text class="t" x="492" y="182">Analog gain</text>
+<text class="s" x="492" y="200">0x67 r2 b5: RX on</text>
+<text class="s" x="492" y="216">r7 b4: noise +2</text>
+<text class="s" x="492" y="232">r46 b1: LF noise</text>
+<text class="s" x="492" y="248">gain: pbus r1 c2</text></a>
+<path class="w" d="M600,204 H626 M600,216 H626" marker-end="url(#ar)"/>
+<circle class="b" cx="640" cy="210" r="14"/>
+<path class="w" d="M632,210 H648 M640,202 V218"/>
+<path class="w" d="M654,204 H680 M654,216 H680" marker-end="url(#ar)"/>
+<a href="#r67"><rect class="b" x="680" y="160" width="140" height="100" rx="4"/>
+<text class="t" x="692" y="182">RX low-pass</text>
+<text class="s" x="692" y="200">0x67 I r4 · Q r5</text>
+<text class="s" x="692" y="216">code 0 (boot): none</text>
+<text class="s" x="692" y="232">3e: −3 dB 7.5 MHz</text>
+<text class="s" x="692" y="248">DC trim r36 b0/b2</text></a>
+<path class="w" d="M820,204 H850 M820,216 H850" marker-end="url(#ar)"/>
+<a href="#clk"><rect class="b" x="850" y="176" width="110" height="68" rx="4"/>
+<text class="t" x="860" y="198">ADC</text><text class="s" x="860" y="216">10 bit · 80 MS/s</text><text class="s" x="860" y="232">clk 0x110 b14</text></a>
+<path class="w" d="M960,204 H990 M960,216 H990" marker-end="url(#ar)"/>
+<a href="#fe"><rect class="b" x="990" y="146" width="150" height="136" rx="4"/>
+<text class="t" x="1002" y="168">Digital FE</text>
+<text class="s" x="1002" y="186">0x60006000</text>
+<text class="s" x="1002" y="202">DC I/Q 0x070, 0x078</text>
+<text class="s" x="1002" y="218">IQ corr 0x07c</text>
+<text class="s" x="1002" y="234">atten 0x088 b19–22</text>
+<text class="s" x="1002" y="250">RX data 0x08c, 0x0c0</text>
+<text class="s" x="1002" y="266">no rate or filter bit</text></a>
+<path class="w" d="M1140,210 H1180" marker-end="url(#ar)"/>
+<a href="#clk"><rect class="b" x="1180" y="160" width="140" height="100" rx="4"/>
+<text class="t" x="1192" y="182">Dump engine</text>
+<text class="s" x="1192" y="200">taps 80/40/16 MS/s</text>
+<text class="s" x="1192" y="216">byte select only</text>
+<text class="s" x="1192" y="232">no anti-alias</text>
+<text class="s" x="1192" y="248">b24: event trace</text></a>
+<path class="w" d="M1250,260 V300" marker-end="url(#ar)"/>
+<rect class="b" x="1180" y="300" width="140" height="60" rx="4"/>
+<text class="t" x="1192" y="322">DMA → PSRAM</text>
+<text class="s" x="1192" y="342">PIE decimator</text>
+
+<text class="s" x="990" y="312">Glitch, internal, not RF:</text>
+<text class="s" x="990" y="328">−128−128j for ~0.6 µs</text>
+<text class="s" x="990" y="344">every 150–300 ms; blank it.</text>
+
+<!-- LO cluster -->
+<a href="#r65"><rect class="b u" x="180" y="296" width="130" height="80" rx="4"/>
+<text class="t" x="194" y="318">0x64 (role ✱)</text>
+<text class="s" x="194" y="336">r4[3:0] = d–f:</text>
+<text class="s" x="194" y="352">noise floor −4 dB</text>
+<text class="s" x="194" y="368">r5 b1: DC only</text></a>
+<a href="#r65"><rect class="b" x="340" y="296" width="150" height="96" rx="4"/>
+<text class="t" x="354" y="318">LO path · 0x65</text>
+<text class="s" x="354" y="336">r0 b4: ÷1 or ×5/6</text>
+<text class="s" x="354" y="352">b5 = b6 = 1, b2 = 0</text>
+<text class="s" x="354" y="368">b1, b3: DC only</text>
+<text class="s" x="354" y="384">split 2250 MHz (sw)</text></a>
+<path class="w" d="M420,296 V234" marker-end="url(#ar)"/>
+<text class="t" x="410" y="272" text-anchor="end">LO</text>
+<path class="w" d="M420,282 H462 V226 a16,16 0 0 1 0,-32 V140 H420 V104" marker-end="url(#ar)"/>
+<circle class="dot" cx="420" cy="282" r="3.5"/>
+<text class="s" x="470" y="150">TX LO: same 0x65 output</text>
+
+<!-- PLL row A -->
+<rect class="b" x="140" y="455" width="110" height="90" rx="4"/>
+<text class="t" x="152" y="478">Reference</text>
+<text class="s" x="152" y="496">40 MHz: slips</text>
+<text class="s" x="152" y="512">at Δf / 61.6</text>
+<text class="s" x="152" y="528">word: 30 MHz/2¹⁶</text>
+<path class="w" d="M250,500 H280" marker-end="url(#ar)"/>
+<a href="#r62"><rect class="b" x="280" y="455" width="130" height="90" rx="4"/>
+<text class="t" x="292" y="478">PFD + CP</text>
+<text class="s" x="292" y="496">speed r4[3:0]</text>
+<text class="s" x="292" y="512">b2:0 faster</text>
+<text class="s" x="292" y="528">b3 halves it</text></a>
+<path class="w" d="M410,500 H440" marker-end="url(#ar)"/>
+<a href="#r62"><rect class="b" x="440" y="455" width="130" height="90" rx="4"/>
+<text class="t" x="452" y="478">Loop filter</text>
+<text class="s" x="452" y="496">r8 b6: faster</text>
+<text class="s" x="452" y="512">r10[5:4]: damping</text>
+<text class="s" x="452" y="528">r11 b5: overshoot</text></a>
+<path class="w" d="M570,500 H600" marker-end="url(#ar)"/>
+<a href="#r62"><rect class="b" x="600" y="455" width="170" height="97" rx="4"/>
+<text class="t" x="612" y="478">VCO</text>
+<text class="s" x="612" y="496">2199–2842 MHz</text>
+<text class="s" x="612" y="512">cap 9 bit: r2 b4 + r1</text>
+<text class="s" x="612" y="528">extra cap r2[3:0] (b7)</text>
+<text class="s" x="612" y="544">r3 b5: loop off</text></a>
+<path class="w" d="M685,455 V336 H490" marker-end="url(#ar)"/>
+<text class="s" x="694" y="350">f_pll</text>
+
+<!-- PLL row B -->
+<path class="w" d="M685,552 V580" marker-end="url(#ar)"/>
+<a href="#r63"><rect class="b" x="280" y="580" width="490" height="66" rx="4"/>
+<text class="t" x="292" y="602">Feedback divider ÷N · 0x63</text>
+<text class="s" x="292" y="620">f_pll = 30 MHz × (32 + W/2¹⁶) · W = r3:r4:r5, 24 bit · step 457.76 Hz</text>
+<text class="s" x="292" y="636">run r0 b4 · keep r0 b1 = 1, b3 = 0 · r1[1:0] = 11 · r2 b0 = 0</text></a>
+<path class="w" d="M345,580 V545" marker-end="url(#ar)"/>
+<text class="s" x="352" y="568">f_pll / N</text>
+
+<!-- PLL row C -->
+<a href="#r62"><rect class="b" x="280" y="664" width="490" height="48" rx="4"/>
+<text class="t" x="292" y="685">Cap search (SAR) · about 1.15 ms</text>
+<text class="s" x="292" y="703">rerun: clear r11 b6, pulse r0 b6/b5, read r5 · window flag r12[3:2] is not lock</text></a>
+<path class="w" d="M770,688 H786 V520 H770" marker-end="url(#ar)"/>
+
+<!-- crystal and BBPLL -->
+<rect class="b" x="20" y="470" width="80" height="60" rx="4"/>
+<text class="t" x="60" y="495" text-anchor="middle">XTAL</text>
+<text class="s" x="60" y="513" text-anchor="middle">40 MHz</text>
+<path class="w" d="M100,500 H140" marker-end="url(#ar)"/>
+<path class="w" d="M60,530 V757 H840" marker-end="url(#ar)"/>
+<a href="#clk"><rect class="b" x="840" y="730" width="140" height="54" rx="4"/>
+<text class="t" x="852" y="752">BBPLL · 0x66</text>
+<text class="s" x="852" y="772">DIV_ADC: no effect</text></a>
+<path class="w" d="M905,730 V244" marker-end="url(#ar)"/>
+<text class="s" x="913" y="390">ADC clock</text>
+
+<!-- control -->
+<rect class="b" x="1000" y="400" width="320" height="186" rx="4"/>
+<text class="t" x="1014" y="422">Control paths</text>
+<text class="s" x="1014" y="442">Analog I2C master 0x6000E000, cmd at +0x04:</text>
+<text class="s" x="1014" y="458">slave b7:0 · reg b15:8 · data b23:16 · b24 wr</text>
+<text class="s" x="1014" y="474">0x62–0x65 (wrap at 32) · 0x67 regs 0–56</text>
+<text class="s" x="1014" y="490">byte: 1.75 µs direct · 3.6 ROM · ~6–8 driver</text>
+<text class="s" x="1014" y="506">SDM word latches on the low byte</text>
+<text class="s" x="1014" y="530">pbus via FE 0x104 (b0 = force), column 1:</text>
+<text class="s" x="1014" y="546">row 0: b8 RF on, b2 +3.6 dB · rows 2/3 DC</text>
+<text class="s" x="1014" y="562">row 1: b7/3/0 BB + ADC on · col 2 RX gain</text>
+<text class="s" x="1014" y="578">RX 184/189 · TX 001/07c · loopback 104/1f9</text>
+<path class="w u" d="M1000,470 H800" marker-end="url(#ar)"/>
+
+<!-- legend -->
+<rect class="b" x="1000" y="616" width="30" height="16" rx="2"/><text class="s" x="1040" y="629">register-mapped here</text>
+<rect class="b d" x="1000" y="644" width="30" height="16" rx="2"/><text class="s" x="1040" y="657">topology assumed, not mapped</text>
+<rect class="b u" x="1000" y="672" width="30" height="16" rx="2"/><text class="s" x="1040" y="685">registers act, role unclear</text>
+<path class="hl" d="M1004,708 H1026"/><path class="w" d="M1004,708 H1026"/><text class="s" x="1040" y="713">LO path</text>
+</svg>
+</div>
+<figcaption>The PLL output (f_pll) reaches both mixers either directly or through the 5/6 divider in 0x65: one selector bit serves RX and TX. There is no sub-GHz divider in 0x62–0x66, and no path from the RF port to the ADC that skips the mixer. The loopback enters after the 0x67 bits that change noise (r7, r46) and before the low-pass and r36 trim; where it taps the TX side, and whether r12–15 sit before that tap, is not known. Past the pull range the phase detector slips one 40 MHz reference cycle at a time, so it runs at the crystal frequency; the 30 MHz in the word formula is only a scale factor.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band" id="range">
+<div class="in">
+<h2>The VCO is wider than the vendor calibration uses</h2>
+<p>Forcing the cap code and r2 at the edges, then stepping only the frequency word, gives 2199–2842 MHz direct and 1832.5 MHz on the divided path. The vendor tune covers about 2214–2816 MHz. Edges were checked against the 8 MHz crystal comb and confirmed with the 433 module's products.</p>
+<div style="margin-top:18px">
+<div class="row"><span></span><div class="ax"><span style="left:0">1800</span><span style="left:18.18%">2000</span><span style="left:36.36%">2200</span><span style="left:54.55%">2400</span><span style="left:72.73%">2600</span><span style="left:90.91%">2800</span></div></div>
+<div class="row"><span>Direct, VCO forced</span><div class="rng"><i style="left:36.27%;width:58.45%"></i><b class="split" style="left:40.91%"></b></div></div>
+<div class="row"><span>Direct, vendor tune</span><div class="rng"><i class="v" style="left:37.82%;width:54.36%"></i><b class="split" style="left:40.91%"></b></div></div>
+<div class="row"><span>Divided path (LO = 5/6 f_pll), forced</span><div class="rng"><i style="left:2.95%;width:46.14%"></i><b class="split" style="left:40.91%"></b></div></div>
+<div class="row"><span>Divided path, vendor tune</span><div class="rng"><i class="v" style="left:4.36%;width:44.73%"></i><b class="split" style="left:40.91%"></b></div></div>
+<div class="row"><span>2.4 GHz ISM</span><div class="rng"><i class="y" style="left:54.55%;width:7.59%"></i></div></div>
+<div class="row"><span>433 MHz × 5, × 6 · 868 × 3</span><div class="rng"><i class="y" style="left:33.18%;width:.82%"></i><i class="y" style="left:72.55%;width:1%"></i></div></div>
+</div>
+<p class="mut" style="margin-top:12px">Dashed line: the 2250 MHz split where <code>esp_sdr</code> switches from the divided to the direct path (<code>losplit</code>). Low end: cap 0x17f with r2 = 9f (extra cap 0xf) adds about 14 MHz below the vendor floor. High end: cap 000 with r2 = 80 gains about 26 MHz. 433 MHz harmonics were received at × 5 (49.5 dB over the median bin) and × 6 (38 dB); 5 GHz Wi-Fi at 2 × and 3 × the LO was not seen. Pushed past its range (<code>losplit 2900</code>), the divided path still mixes: the crystal comb lands where predicted up to <code>freq 2400</code>.</p>
+</div>
+</section>
+
+<section class="band pl" id="timing">
+<div class="in">
+<h2>A hop costs one I2C byte pair and about 2–4 µs of settling</h2>
+<p>Writing only the frequency word is exact and needs no load bracket. One cap code holds lock from 13 MHz below to 17 MHz above its calibration point at 2277 MHz, so the 1.15 ms cap search is only needed for larger moves. At 2450 MHz the range is −20 to +15 MHz. Past it the VCO parks at the cap code's edge and the loop cycle-slips: a sawtooth-FM comb repeating at (f_target − f_VCO) / 61.6, with 7–33% of the power within ±2 kHz instead of 99%. The window flag reads the same either way.</p>
+<div class="tm" style="margin-top:18px">
+<div class="row"><span>Settle, fastest loop (r4=37 r8=40 r10=c0 r11=68)</span><div class="bar y" style="width:4.25%"></div><b>1.70 µs</b></div>
+<div class="row"><span>Settle, vendor loop</span><div class="bar" style="width:9.6%"></div><b>3.85 µs</b></div>
+<div class="row"><span>Settle, slowest (r4[3:0] = 8)</span><div class="bar v" style="width:19%"></div><b>7.6 µs</b></div>
+<div class="row"><span>Byte, direct master write</span><div class="bar" style="width:4.4%"></div><b>1.75 µs</b></div>
+<div class="row"><span>Byte, ROM <code>rom_chip_i2c_writeReg</code></span><div class="bar" style="width:9%"></div><b>3.6 µs</b></div>
+<div class="row"><span>Mid + low byte, lock-free in session</span><div class="bar" style="width:32%"></div><b>12.9 µs</b></div>
+<div class="row"><span>1 byte via <code>esp_sdr_i2c_write</code></span><div class="bar v" style="width:52%"></div><b>16–21 µs</b></div>
+<div class="row"><span>3 bytes via <code>esp_sdr_i2c_write</code></span><div class="bar v" style="width:87%"></div><b>26–35 µs</b></div>
+<div class="row"><span class="mut">Scale 0–40 µs</span><span></span><span></span></div>
+</div>
+<p class="mut" style="margin-top:12px">From the stream sink, an SDM write takes effect about 400 µs (about 6400 samples) later. Direct writes reach about 400 kHz step rate (2.5 µs steps, ±6 MHz); a faster TX loop did not improve the PLL-stepped chirp.</p>
+</div>
+</section>
+
+<section class="band" id="r62">
+<div class="in">
+<h2>0x62: VCO, cap bank and loop</h2>
+<p class="mut">✔ known · ✱ measured effect, role unclear · ? no effect found · RO read-only · DC moves only the I/Q offset. Typical values at 2300 / 2450 MHz.</p>
+<div class="cols">
+<table class="stack mk"><thead><tr><th>Reg / bit</th><th>Mark</th><th>What it does</th></tr></thead><tbody>
+<tr><td>r0 b6, b5</td><td>✔</td><td>Calibration restart: set b6, clear then set b5, clear b6. b5 cleared alone sticks the window flag.</td></tr>
+<tr><td>r0 b7, b3:0</td><td>✱</td><td>Where the cap search ends: b7 clear → cb, set → c8; b3:0 = 0/1/2 → c6/c7/cc, 3–f → c8.</td></tr>
+<tr><td>r1 + r2 b4</td><td>✔</td><td>9-bit VCO cap code, distinct only up to 0x17f. r5 reads it back.</td></tr>
+<tr><td>r2 b3:0</td><td>✔</td><td>Extra cap, only while r2 b7 is set. 0 → f lowers the edges 26 MHz at max cap, 52 MHz at min cap.</td></tr>
+<tr><td>r2 b7</td><td>✔</td><td>Manual enable of the extra-cap field; cleared it acts like field 7 (vendor).</td></tr>
+<tr><td>r3 b5</td><td>✱</td><td>Breaks the loop: tone −39 dB, image 0 dBc. The VCO keeps running, off frequency; it does not stop.</td></tr>
+</tbody></table>
+<table class="stack mk"><thead><tr><th>Reg / bit</th><th>Mark</th><th>What it does</th></tr></thead><tbody>
+<tr><td>r4 b3:0</td><td>✔</td><td>Loop speed, like charge-pump current: b2:0 speed up, b3 halves. 7 → 2.5 µs, f (vendor) → 3.8, 8 → 7.6.</td></tr>
+<tr><td>r8 b6</td><td>✱</td><td>Faster loop at every r4 code, edges −1 MHz. Probably a loop-filter element.</td></tr>
+<tr><td>r10 b5:4</td><td>✱</td><td>Damping; c0 gives 1.70 against 1.83 µs at f0.</td></tr>
+<tr><td>r11 b6</td><td>✔</td><td>Manual cap mode. Clear it before the r0 restart or the search does nothing.</td></tr>
+<tr><td>r11 b5</td><td>✱</td><td>Lower overshoot, longer tail; part of the fastest setting (68).</td></tr>
+<tr><td>r12 b3:2</td><td>RO</td><td>Window flag 0 in / 1 below / 2 above. Not lock: reception is perfect while it reads 1 or 2.</td></tr>
+</tbody></table>
+</div>
+<p class="mut" style="margin-top:12px">No effect found: r0 b4, r2 b6:5, the rest of r3, r4 b7:4, r9, and the other bits of r8, r10 and r11. r6/r7 are read-only status (r7 b1 = calibration done). r13–31 don't exist.</p>
+</div>
+</section>
+
+<section class="band pl" id="r63">
+<div class="in">
+<h2>0x63: sigma-delta synthesiser</h2>
+<div class="cols">
+<table class="stack mk"><thead><tr><th>Reg / bit</th><th>Mark</th><th>What it does</th></tr></thead><tbody>
+<tr><td>r3 / r4 / r5</td><td>✔</td><td>Word W, high/mid/low: f_pll = 30 MHz × (32 + W/65536). Takes effect at once, no bracket needed.</td></tr>
+<tr><td>r0 b4</td><td>✔</td><td>Synthesiser run; cleared, reception dies. Cleared, the VCO runs free and noisy. Vendor writes 07 before the word and 17 after.</td></tr>
+<tr><td>r0 b1, b3</td><td>✱</td><td>Must be 1 and 0. Only x2/x3/x6/x7 values with b4 set receive.</td></tr>
+</tbody></table>
+<table class="stack mk"><thead><tr><th>Reg / bit</th><th>Mark</th><th>What it does</th></tr></thead><tbody>
+<tr><td>r0 b5</td><td>✱</td><td>LO up about one word LSB (tone −460 to −480 Hz). SDM dither or offset?</td></tr>
+<tr><td>r1 b1:0</td><td>✱</td><td>Must stay set; clearing breaks the loop (flag stuck below or above). A mode or reset, not a ratio.</td></tr>
+<tr><td>r2 b0</td><td>✱</td><td>Set: loop broken, flag reads above everywhere.</td></tr>
+</tbody></table>
+</div>
+<p class="mut" style="margin-top:12px">Only r0–r5 are writable; r6–31 read 00 and ignore writes.</p>
+</div>
+</section>
+
+<section class="band" id="r65">
+<div class="in">
+<h2>0x64 and 0x65: one LO selector for both mixers</h2>
+<div class="cols">
+<table class="stack mk"><thead><tr><th>Reg / bit</th><th>Mark</th><th>What it does</th></tr></thead><tbody>
+<tr><td>65:0 b4</td><td>✔</td><td>5/6 LO divider: LO = 5/6 × f_pll. The TX mixer uses it too: <code>esp_sdr_tx</code> selects it after TX setup, or the divided band goes out at 6/5.</td></tr>
+<tr><td>65:0 b5, b6</td><td>✱</td><td>Must be 1. b5 clear opens the mixer switches (only the baseband floor is left); b6 clear gives a weaker LO, about 15 dB down, still quadrature.</td></tr>
+<tr><td>65:0 b2</td><td>✱</td><td>Must be 0; set kills RX.</td></tr>
+<tr><td>65:0 b1, b3</td><td>DC</td><td>DC −14 / +9 LSB, tone and noise unchanged. Among the largest clean DC controls.</td></tr>
+</tbody></table>
+<table class="stack mk"><thead><tr><th>Reg / bit</th><th>Mark</th><th>What it does</th></tr></thead><tbody>
+<tr><td>64:4 b3:0</td><td>✱</td><td>Low nibble d–f lowers the noise floor 4 dB or more (b3 strongest). Gain or bias; no LO change.</td></tr>
+<tr><td>64:5 b1</td><td>DC</td><td>Clearing it moves DC −1.4 / +7.4.</td></tr>
+<tr><td>65:1, 65:2, 64:0–3, 64:6–10</td><td>?</td><td>No reproducible effect on LO, RX, noise or DC. 64:2 is read-only.</td></tr>
+</tbody></table>
+</div>
+</div>
+</section>
+
+<section class="band pl" id="r67">
+<div class="in">
+<h2>0x67: the loopback splits the baseband in two</h2>
+<p>Registers 0–56 are writable, with no wrap at 32. In receive mode and in the loopback scan, only the bits below do anything. The loopback tone feels r4/r5 and r36 but not r7 or r46, so the noise bits sit upstream of the loopback entry (LNA, mixer or TIA side) and the filter and DC trim downstream.</p>
+<div class="cols">
+<table class="stack mk"><thead><tr><th>Reg / bit</th><th>Mark</th><th>What it does</th></tr></thead><tbody>
+<tr><td>r0 b6</td><td>✔</td><td>DAC→ADC loopback enable (ROM <code>rom_loopback_mode_en</code>). Alone it does nothing; cleared in the full set-up, the tone arrives another way, saturated.</td></tr>
+<tr><td>r2 b5</td><td>✔</td><td>RX baseband enable: cleared, tone −52 dB, noise −10 dB. Toggling it in the loopback left +67 LSB of DC.</td></tr>
+<tr><td>r3 b2</td><td>✱</td><td>The vendor clears it for the loopback calibration; no measured effect.</td></tr>
+<tr><td>r7 b4</td><td>✱</td><td>Noise +1.5–2.1 dB in all bands; upstream of the loopback.</td></tr>
+<tr><td>r46 b1</td><td>✱</td><td>Noise +6.4 dB at 0.2–1 MHz: LF gain or DC-loop corner; upstream of the loopback.</td></tr>
+</tbody></table>
+<table class="stack mk"><thead><tr><th>Reg / bit</th><th>Mark</th><th>What it does</th></tr></thead><tbody>
+<tr><td>r4 / r5 b5:0</td><td>✔</td><td>I / Q low-pass code. Code 0 (boot) is flat to ±20 MHz; 3e has −3 dB at 7.5 MHz and −19 dB at 8.75 MHz.</td></tr>
+<tr><td>r36 b0</td><td>DC</td><td>DC trim −18 / +44 LSB (−12 / +31 in loopback), the largest clean analog DC control.</td></tr>
+<tr><td>r36 b2</td><td>DC</td><td>DC +2 / −10.</td></tr>
+<tr><td>r12–15</td><td>?</td><td>Called TX low-pass (eSpDR); no effect on the loopback tone out to ±20 MHz at 00, 10/1f and 3f.</td></tr>
+</tbody></table>
+</div>
+<h3>RX low-pass corner by code (r4 = r5)</h3>
+<p class="mut">−3 dB frequency, measured through the loopback in 625 kHz steps. The dashed line is the 8 MHz Nyquist edge of the 16 MS/s tap. Codes 00 and 08 stay above 20 MHz.</p>
+<div class="tm lp" style="margin-top:12px">
+<div class="row"><span>10</span><div class="track"><div class="bar v" style="width:90.5%"></div><b class="split" style="left:40%"></b></div><b>18.1 MHz</b></div>
+<div class="row"><span>18</span><div class="track"><div class="bar v" style="width:72%"></div><b class="split" style="left:40%"></b></div><b>14.4 MHz</b></div>
+<div class="row"><span>20</span><div class="track"><div class="bar v" style="width:59.5%"></div><b class="split" style="left:40%"></b></div><b>11.9 MHz</b></div>
+<div class="row"><span>28</span><div class="track"><div class="bar v" style="width:50%"></div><b class="split" style="left:40%"></b></div><b>10.0 MHz</b></div>
+<div class="row"><span>2e</span><div class="track"><div class="bar" style="width:47%"></div><b class="split" style="left:40%"></b></div><b>9.4 MHz</b></div>
+<div class="row"><span>30</span><div class="track"><div class="bar" style="width:44%"></div><b class="split" style="left:40%"></b></div><b>8.8 MHz</b></div>
+<div class="row"><span>34, 38</span><div class="track"><div class="bar" style="width:40.5%"></div><b class="split" style="left:40%"></b></div><b>8.1 MHz</b></div>
+<div class="row"><span>3c, 3e (anti-alias for 16 MS/s)</span><div class="track"><div class="bar y" style="width:37.5%"></div><b class="split" style="left:40%"></b></div><b>7.5 MHz</b></div>
+<div class="row"><span class="mut">Scale 0–20 MHz</span><span></span><span></span></div>
+</div>
+<p class="mut" style="margin-top:12px">Both sides of the LO agree within 1 dB. At 8.75 MHz: 0 dB down to code 28, then −2.4 (2e), −4.5 (30), −9.0 (34), −13.3 (38), −17.2 (3c), −19.2 (3e). Full table in <code>img/rx_lpf.html</code>.</p>
+</div>
+</section>
+
+<section class="band" id="lbk">
+<div class="in">
+<h2>The vendor loopback adds the DAC to reception; it doesn't replace it</h2>
+<p>Found in the S3 ROM and the PHY's RX IQ calibration (<code>set_rx_gain_cal_iq</code>). The RF stays in receive mode: no <code>xpd_tx_on</code> and no MAC TX forcing. With everything on, a 2.5 MHz tone sits 67 dB over the median bin, image at 26 dB, no clipping. The COM7 CW still arrives (16.2 dB against 17.4 dB in plain debug mode).</p>
+<ol class="steps">
+<li>pbus debug mode: <code>rom_pbus_debugmode()</code>, FE 0x60006104 bit 0 = 1.</li>
+<li>Receive settings into the pbus: <code>rom_pbus_xpd_rx_on(0)</code>, rows 4, 5 = 0, row 0 = 0x184, row 1 = 0x189.</li>
+<li>Switch: 0x67 r3 b2 ← 0, <b>0x67 r0 b6 ← 1</b>, FE 0x110 b17:16 (TX clock) and b15:14 (RX clock) ← 3.</li>
+<li>FE 0x07c: bit 27 set, bits 28 and 12 cleared (IQ correction; without it the image is 17 dB worse).</li>
+<li>Gain: row 4 = 0x7f, row 5 = 0 (higher saturates), row 0 = 0x104, row 1 = 0x1f9, row 1 column 2 = 0x80.</li>
+<li>Tone: FE generator on, amplitude code 24 (written negated).</li>
+<li>Measure: FE IQ estimator over 1023 samples, 0x6000615c / 60 / 64.</li>
+<li>Undo: <code>rom_loopback_mode_en(0)</code>, <code>rom_pbus_xpd_rx_on(0)</code>, <code>rom_pbus_workmode()</code>.</li>
+</ol>
+<h3>pbus power words by mode (column 1)</h3>
+<table class="stack" style="max-width:760px"><thead><tr><th>Mode</th><th>Row 0</th><th>Row 1</th><th>Also</th></tr></thead><tbody>
+<tr><td>RX on</td><td>0x184</td><td>0x189</td><td>rows 4, 5 = 0; row 1 col 2 = RX gain</td></tr>
+<tr><td>RX off</td><td>0</td><td>0</td><td>row 1 col 2 = 0</td></tr>
+<tr><td>TX on</td><td>0x001</td><td>0x07c</td><td>row 4 = 0x7f, row 5 = TX gain</td></tr>
+<tr><td>Loopback</td><td>0x104</td><td>0x1f9</td><td>row 4 = 0x7f</td></tr>
+</tbody></table>
+<p class="mut" style="margin-top:10px">Row 0 b8 powers the RF front end (LNA and/or mixer), b2 is worth about 3.6 dB, b7 does nothing. Row 1 b7, b3 and b0 power the baseband or ADC (without any of them the samples freeze); b8 only moves DC. Rows 2 and 3 hold the DC-offset words.</p>
+<h3>Dropping one element at a time (tone level over the median bin)</h3>
+<div class="tm" style="margin-top:12px">
+<div class="row"><span>Everything on</span><div class="bar y" style="width:100%"></div><b>67 dB</b></div>
+<div class="row"><span>Without FE 607c bits (image 43 dB)</span><div class="bar" style="width:100%"></div><b>67 dB</b></div>
+<div class="row"><span>Without 0x67 r0 b6 (100% clipped)</span><div class="bar v" style="width:85%"></div><b>57 dB</b></div>
+<div class="row"><span>Without pbus row 4 = 0x7f</span><div class="bar" style="width:49%"></div><b>33 dB</b></div>
+<div class="row"><span>Without pbus row 1 = 0x1f9</span><div class="bar" style="width:1.5%"></div><b>1 dB</b></div>
+<div class="row"><span>Without the FE TX clock</span><div class="bar" style="width:1.5%"></div><b>1 dB</b></div>
+</div>
+<p class="mut" style="margin-top:12px">0x67 r3 b2 and pbus row 0 b7 changed nothing. The tone generator runs without the dump engine: f = F × 160 MHz / 4096 (F = 0x40 → 2.50 MHz); enable bits 25:18, amplitude 17:10 (negated), frequency 9:0 (12-bit with 0x040 b29, low bits in 0x050). Nothing showed that the loopback radiates; that wasn't checked over the air.</p>
+</div>
+</section>
+
+<section class="band pl" id="fe">
+<div class="in">
+<h2>Digital FE: DC, IQ correction and a 2 dB attenuator, but no filter</h2>
+<p>Every bit of FE 0x60006000–0x600061fc (mirrored at +0x200) was flipped with the 5 MHz loopback tone: about 110 of 4064 bits do anything, in 13 words. None changes the sample rate or acts like a low-pass.</p>
+<div class="cols">
+<table class="stack"><thead><tr><th>FE offset</th><th>What it does</th></tr></thead><tbody>
+<tr><td>0x070 b9:4, b19:15</td><td><b>Digital DC offset I / Q</b>, 6-bit signed, about 6.8 LSB a step. Noise unchanged, so after the ADC.</td></tr>
+<tr><td>0x078 b10:3, b21:14</td><td><b>8-bit DC offset I / Q.</b> b23–30: balance/mixing field (tone −18 to −36, image up).</td></tr>
+<tr><td>0x06c b9:6, b19:15</td><td>DC I / Q field that also raises noise: probably before the ADC. b23: TX-side enable.</td></tr>
+<tr><td>0x07c (many bits)</td><td><b>IQ-correction coefficients</b>: image +8 to +25 dB only. Same word as the vendor's loopback bits.</td></tr>
+<tr><td>0x088 b22:19</td><td><b>Digital RX attenuation, 2 dB per LSB, 0–30 dB.</b> b14:11 a gain field, b15 its sign or switch, b23 overflow.</td></tr>
+</tbody></table>
+<table class="stack"><thead><tr><th>FE offset</th><th>What it does</th></tr></thead><tbody>
+<tr><td>0x074 b8:2, b17:12</td><td>Noise / DC-loop fields: noise floor up to +19 dB. Unknown.</td></tr>
+<tr><td>0x08c b26, 0x0c0 b0, b2</td><td>RX data path enables (capture all zero).</td></tr>
+<tr><td>0x110 b14 / b17:16</td><td>RX clock / TX clock.</td></tr>
+<tr><td>0x070 b30, 0x08c b25, b27</td><td>Tone gone, noise unchanged: read as TX-side enables (not checked for a moved tone).</td></tr>
+<tr><td>0x058 b0, 0x070 b28</td><td>Samples pinned / tone −17 with image +68. Unknown.</td></tr>
+<tr><td>0x104</td><td>pbus command: row &lt;&lt; 2, col &lt;&lt; 15, val &lt;&lt; 6, b1 strobe; wait for 0x110 b31.</td></tr>
+</tbody></table>
+</div>
+</div>
+</section>
+
+<section class="band" id="clk">
+<div class="in">
+<h2>Clock and dump engine: fixed rate, no filter</h2>
+<div class="cols">
+<div>
+<h3>ADC and taps</h3>
+<p>Only 80, 40 and 16 MS/s exist. DUMP_CONFIG (0x60033d90) selects bytes of a 25-byte raw bus: bytes 0–2 are the 10-bit I/Q. Selector index 4 is an exact copy of Q &gt;&gt; 4, so the indices aren't byte-aligned with the samples. In receive mode the other bytes are constants and a flag byte; with the TX clock and tone on, indices 3, 5–7 and 11–14 toggle with TX-side status, not samples. Poking every bit of 0x60033d00–0x60033dfc, idle and with TX running, changed nothing but DUMP_CONFIG.</p>
+<p><b>DUMP_CONFIG bit 24</b> turns the dump into a change-triggered event trace: a word only when the traced value changes, byte 3 a coarse timestamp, a fixed 13-state cycle, about 1.05 M events/s with the tone running.</p>
+</div>
+<div>
+<h3>BBPLL 0x66</h3>
+<p>IDF writes reg 4 = 0x6B on every boot. DIV_ADC (bits 3:2) sticks at 0–3 but changes nothing, even after a full re-lock. Re-lock safely by parking the other core with <code>esp_ipc_isr_stall_other_cpu</code>; the flash-disable call hung. Setting bit 0 of the I2C master's +0x24 hung the master until reset.</p>
+<h3>Other blocks</h3>
+<p>0x61 ULP/brownout, 0x69 SAR ADC and 0x6D regulators/APLL (host 3) are untested. FE2 at 0x60005000 reads all zero, probably clock-gated.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band pl" id="absent">
+<div class="in">
+<h2>What the measurements rule out</h2>
+<ul class="no" style="margin-top:16px">
+<li><b>No sub-GHz path</b>No divider in 0x62–0x66 lets 433.9 MHz reach the ADC unmixed. Sub-GHz only arrives through its harmonics.</li>
+<li><b>The window flag is not lock</b>Use a real tone (<code>tone</code>, <code>sdmjump</code>, <code>lostep</code>) or the crystal comb (<code>vcof</code>).</li>
+<li><b>No digital filter or rate control</b>Neither the dump registers nor any FE bit filters or decimates. The only anti-alias filter is the analog low-pass at code 3e/3f.</li>
+<li><b>No digital TX tap</b>The dump selector shows TX-side status bytes, not DAC samples.</li>
+<li><b>No useful LO harmonic at 5 GHz</b>5.5 GHz Wi-Fi at 2× and 3× the LO stayed at least 30 dB under 2.4 GHz Wi-Fi received directly.</li>
+<li><b>No reachable bus clock</b>Bits 24–27 of the I2C master's +0x24 change nothing.</li>
+<li><b>No loop bit changes close-in phase noise</b>The loop setting moves it at most 1.5 dB; the loop bandwidth is a few hundred kHz.</li>
+<li><b>No direct RF path to the ADC</b>With the LO path off, no unmixed alias of the CW or the 433 carrier appears: any bypass is at least 49 dB under the mixed path, and I and Q stay uncorrelated.</li>
+<li><b>The LO can't be parked at DC</b>Bits that cut the LO path open the mixer switches; bits that break the PLL leave the VCO running free.</li>
+<li><b>Loopback is not a receive switch</b>The bits that kill reception (0x62 r3 b5, 0x63 r0, 0x67 r2 b5) are PLL and RX enables.</li>
+</ul>
+<p class="mut" style="margin-top:22px">Source: <code>docs/findings.md</code>. Other chips will differ somewhat, especially the VCO edges.</p>
+</div>
+</section>
+
+</body>
+</html>

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  /* standalone defaults (the figure was drawn for a themed preview host) */
+  :root { --font-sans: "Segoe UI", system-ui, sans-serif; --font-mono: Consolas, ui-monospace, monospace;
+          --card: #ffffff; --foreground: #1f2328; --muted-foreground: #59636e;
+          --chart-1: #2a78d6; --chart-2: #1f9e89; --chart-3: #8a63d2; --warning: #c4790a; --warning-surface: #fdf3e1; }
+  @media (prefers-color-scheme: dark) {
+    :root { --card: #1b1d21; --foreground: #e6e6e6; --muted-foreground: #a0a7b0;
+            --chart-1: #5fa0ef; --chart-2: #3fc1a9; --chart-3: #a98bea; --warning: #e9a23b; --warning-surface: #3a2c12; }
+    body { background: #1b1d21; } }
+  body { margin: 16px; background: var(--card); }
+</style>
+<style>
+  svg { width: 100%; height: auto; display: block; font-family: var(--font-sans); }
+  .box { stroke-width: 1.2; rx: 8; }
+  .clk { fill: color-mix(in srgb, var(--chart-2) 12%, var(--card)); stroke: var(--chart-2); }
+  .ana { fill: color-mix(in srgb, var(--chart-1) 12%, var(--card)); stroke: var(--chart-1); }
+  .dig { fill: color-mix(in srgb, var(--chart-3) 12%, var(--card)); stroke: var(--chart-3); }
+  .hot { fill: var(--warning-surface, color-mix(in srgb, var(--warning) 15%, var(--card))); stroke: var(--warning); stroke-width: 1.8; }
+  .inf { stroke-dasharray: 5 4; }
+  .t { font-size: 12.5px; font-weight: 650; fill: var(--foreground); }
+  .l { font-size: 10.5px; fill: var(--muted-foreground); }
+  .m { font-family: var(--font-mono); font-size: 10px; fill: var(--foreground); }
+  .w { font-size: 10.5px; fill: var(--warning); font-weight: 600; }
+  .arrow { stroke: var(--muted-foreground); stroke-width: 1.4; fill: none; marker-end: url(#ah); }
+  .al { font-size: 10px; fill: var(--muted-foreground); }
+  .sec { font-size: 10px; letter-spacing: .08em; fill: var(--muted-foreground); text-transform: uppercase; }
+</style></head>
+<body>
+<svg viewBox="0 0 720 500" role="img" aria-label="ESP32-S3 radio receive chain, clocks and registers">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" style="fill: var(--muted-foreground)"/>
+    </marker>
+  </defs>
+
+  <!-- section labels -->
+  <text class="sec" x="0" y="11">clocks</text>
+  <text class="sec" x="0" y="173">analog receive chain</text>
+  <text class="sec" x="0" y="323">Wi-Fi MAC dump engine → SRAM</text>
+
+  <!-- XTAL to BBPLL line over the top -->
+  <path class="arrow" d="M80,30 V18 H453 V30"/>
+
+  <!-- Row 1: clocks -->
+  <rect class="box clk" x="0" y="30" width="160" height="104"/>
+  <text class="t" x="10" y="50">Crystal 40 MHz</text>
+  <text class="l" x="10" y="68">feeds both PLLs</text>
+  <text class="l" x="10" y="83">error corrected per board</text>
+  <text class="l" x="10" y="98">(ppb in NVS, board_xtal)</text>
+
+  <rect class="box clk" x="186.7" y="30" width="160" height="104"/>
+  <text class="t" x="196.7" y="50">RF PLL → LO</text>
+  <text class="m" x="196.7" y="67">I2C 0x62 r1/r2 VCO cap</text>
+  <text class="m" x="196.7" y="81">0x62 r12 b3:2 in window</text>
+  <text class="m" x="196.7" y="95">0x63 r3–5 SDM, r0 latch</text>
+  <text class="m" x="196.7" y="109">0x65 r0 b4: ÷6/5 path</text>
+  <text class="l" x="196.7" y="124">÷6/5 used below 2250 MHz</text>
+
+  <rect class="box clk" x="373.3" y="30" width="160" height="104"/>
+  <text class="t" x="383.3" y="50">BBPLL 480 MHz</text>
+  <text class="l" x="383.3" y="68">CPU ÷2 = 240 MHz</text>
+  <text class="l" x="383.3" y="83">APB 80 MHz</text>
+  <text class="l" x="383.3" y="98">PSRAM 80 MHz (octal DDR)</text>
+  <text class="l" x="383.3" y="113">set at boot, not touched</text>
+
+  <rect class="box clk inf" x="560" y="30" width="160" height="104"/>
+  <text class="t" x="570" y="50">ADC clock 80 MHz</text>
+  <text class="l" x="570" y="68">measured 79.999 MS/s,</text>
+  <text class="l" x="570" y="83">locked to the CPU clock</text>
+  <text class="w" x="570" y="100">no divider register found</text>
+  <text class="m" x="570" y="116">rom_set_rxclk_en: on/off</text>
+
+  <path class="arrow" d="M160,82 H184"/>
+  <path class="arrow" d="M533.3,82 H557"/>
+  <path class="arrow" d="M266.7,134 V177"/>
+  <text class="al" x="272" y="160">LO</text>
+  <path class="arrow" d="M640,134 V177"/>
+  <text class="al" x="646" y="160">80 MHz</text>
+
+  <!-- Row 2: analog chain -->
+  <rect class="box ana" x="0" y="180" width="160" height="104"/>
+  <text class="t" x="10" y="200">Antenna, LNA</text>
+  <text class="m" x="10" y="217">AGC 0x6001c02c</text>
+  <text class="m" x="10" y="231">b31:24 forced index</text>
+  <text class="m" x="10" y="245">b23 force, b14:8 max</text>
+  <text class="m" x="10" y="259">0x60006000 b1 force TX</text>
+
+  <rect class="box ana" x="186.7" y="180" width="160" height="104"/>
+  <text class="t" x="196.7" y="200">I/Q mixer</text>
+  <text class="l" x="196.7" y="218">zero IF: the tuned</text>
+  <text class="l" x="196.7" y="233">frequency lands at 0 Hz</text>
+  <text class="l" x="196.7" y="248">(DC offset removed in</text>
+  <text class="l" x="196.7" y="263">software, per row)</text>
+
+  <rect class="box ana" x="373.3" y="180" width="160" height="104"/>
+  <text class="t" x="383.3" y="200">Baseband low-pass</text>
+  <text class="m" x="383.3" y="217">I2C 0x67 r4/r5 b5:0</text>
+  <text class="l" x="383.3" y="233">code 0 (boot): flat to ±20 MHz</text>
+  <text class="l" x="383.3" y="248">code 3e: −3 dB at 7.5 MHz</text>
+  <text class="l" x="383.3" y="263">the only anti-alias filter</text>
+
+  <rect class="box ana" x="560" y="180" width="160" height="104"/>
+  <text class="t" x="570" y="200">ADC 2 × 10 bit</text>
+  <text class="l" x="570" y="218">always 80 MS/s</text>
+  <text class="m" x="570" y="234">word: Q b9:0, I b19:10</text>
+  <text class="m" x="570" y="248">b31:20 const (0x228)</text>
+
+  <path class="arrow" d="M160,232 H184"/>
+  <path class="arrow" d="M346.7,232 H371"/>
+  <path class="arrow" d="M533.3,232 H557"/>
+  <path class="arrow" d="M640,284 V327"/>
+
+  <!-- Row 3: dump engine, right to left -->
+  <rect class="box hot" x="560" y="330" width="160" height="104"/>
+  <text class="t" x="570" y="350">Rate select</text>
+  <text class="m" x="570" y="367">CTRL 0x60033d5c</text>
+  <text class="m" x="570" y="381">b15: ÷2 → 40 MS/s</text>
+  <text class="m" x="570" y="395">b16: ÷5 → 16 MS/s</text>
+  <text class="w" x="570" y="411">drops samples, no filter</text>
+  <text class="l" x="570" y="426">b20–30: no effect</text>
+
+  <rect class="box dig" x="373.3" y="330" width="160" height="104"/>
+  <text class="t" x="383.3" y="350">Lane select, index</text>
+  <text class="m" x="383.3" y="367">CONFIG 0x60033d90</text>
+  <text class="l" x="383.3" y="382">4 × 6-bit source fields</text>
+  <text class="m" x="383.3" y="397">0x000c2040 = RX I/Q</text>
+  <text class="m" x="383.3" y="411">WRITE_INDEX 0x60033d60</text>
+
+  <rect class="box dig" x="186.7" y="330" width="160" height="104"/>
+  <text class="t" x="196.7" y="350">Bank select</text>
+  <text class="m" x="196.7" y="367">MAC_DUMP_USAGE in</text>
+  <text class="m" x="196.7" y="381">SRAM_USAGE_3, one-hot</text>
+  <text class="l" x="196.7" y="397">owned bank reads back</text>
+  <text class="l" x="196.7" y="412">as garbage (CPU and DMA)</text>
+
+  <rect class="box dig" x="0" y="330" width="160" height="104"/>
+  <text class="t" x="10" y="350">SRAM banks 3 × 64 KiB</text>
+  <text class="m" x="10" y="367">0x3FCB/CC/CD0000</text>
+  <text class="m" x="10" y="381">CTRL b17+b14: ring</text>
+  <text class="l" x="10" y="396">of 16384 words; TX plays</text>
+  <text class="m" x="10" y="410">via 0x60033d64 b15</text>
+
+  <path class="arrow" d="M560,382 H536"/>
+  <path class="arrow" d="M373.3,382 H349"/>
+  <path class="arrow" d="M186.7,382 H163"/>
+
+  <!-- legend -->
+  <rect class="box clk" x="0" y="458" width="14" height="10"/><text class="l" x="20" y="467">clock</text>
+  <rect class="box ana" x="70" y="458" width="14" height="10"/><text class="l" x="90" y="467">analog</text>
+  <rect class="box dig" x="146" y="458" width="14" height="10"/><text class="l" x="166" y="467">digital</text>
+  <rect class="box clk inf" x="222" y="458" width="14" height="10"/><text class="l" x="242" y="467">inferred, not a register</text>
+  <text class="l" x="0" y="490">I2C = the radio's internal analog bus (rom_chip_i2c_readReg/writeReg: block, host, register). Rates and filter behaviour measured on COM6.</text>
+</svg>
+</body></html>

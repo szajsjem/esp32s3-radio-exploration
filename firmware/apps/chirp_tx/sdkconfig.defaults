@@ -1,0 +1,7 @@
+# chirp_tx: on top of components/lte_netif/sdkconfig.lte.
+# The cell_scan partition table (4 MB flash; NVS at 0x9000 keeps the stored crystal value).
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../cell_scan/partitions.csv"
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+# CONFIG_ESPTOOLPY_FLASHMODE_QIO is not set
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y

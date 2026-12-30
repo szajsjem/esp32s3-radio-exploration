@@ -1,0 +1,14 @@
+# chirp_corr: on top of components/lte_netif/sdkconfig.lte.
+# The cell_scan partition table (NVS at 0x9000 keeps the stored crystal value).
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../cell_scan/partitions.csv"
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+# CONFIG_ESPTOOLPY_FLASHMODE_QIO is not set
+# 8 MB octal PSRAM (ESP32-S3R8): the 4 MB sample buffer and the 2 MB reference spectrum. Only explicit
+# MALLOC_CAP_SPIRAM allocations go there.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_CAPS_ALLOC=y
+# 64-byte data cache lines: PSRAM bursts twice as long (the stream writes 64 MB/s)
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
