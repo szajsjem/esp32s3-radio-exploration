@@ -273,6 +273,59 @@ Findings:
 - The loop-filter and charge-pump currents behind these fields are still not separable. The r4 field behaves like charge-pump current and r8 bit 6 like a loop-filter element, but that is an interpretation, not a measurement.
 - **Episodic glitches:** about one capture in 25 is off regardless of settings. Either the tone drops 1.5–2 dB with the 10–100 kHz band 3 dB up, or a step comes out with about 14 kHz rms and moves −97.6 kHz instead of −99.8. Always repeat a flagged result.
 
+### What the PLL registers probably are: circuit hypotheses and three tests (2026-12-31)
+
+A die photo of the RF block (top metal and a lower layer, from a YouTube teardown video; not reproduced here) shows the usual parts of an LC-VCO receiver. Matched to the
+measurements above, this is a guess at the circuit behind each register. Only the lines marked *tested* were checked
+for this purpose. Scripts: `lockrange.py` (the `vcof` command with the vendor cap kept, SDM-only steps outward from
+the calibration point, the crystal comb as the reference) and `pncp.py` (phase noise around a COM7 tone).
+
+- **Die (interpretation).** The largest spiral, next to the pads, looks like the PA's output transformer. A
+  figure-8 coil, typical of a VCO (outside fields cancel in it), sits mid-block. The smaller spirals are LNA
+  matching or LO buffers. Four repeated lanes at one side fit the RX I/Q and TX I/Q baseband filters, matching
+  0x67's four low-pass code registers (r4/r5 RX, r12–r15 TX). The PA's large finger array sits beside the VCO area.
+- **Varactor range on one cap code (tested).** If the loop's control voltage drives a varactor across the LC tank,
+  a fixed varactor ΔC moves the frequency by Δf ∝ f³. Measured lock range of the vendor-calibrated code:
+
+  | Calibration | Cap code | Locked range | Width | Width × (2450/F)³ |
+  |---|---|---|---|---|
+  | 2250 MHz | 16d | −18 … +12 MHz | 30 MHz | 38.7 |
+  | 2350 MHz | 117 | −19 … +14 | 33 | 37.4 |
+  | 2450 MHz | 0cb | −22 … +16 | 38 | 38.0 |
+  | 2550 MHz | 087 | −24 … +18 | 42 | 37.3 |
+  | 2650 MHz | 04b | −28 … +20 | 48 | 37.9 |
+  | 2750 MHz | 015 | −30 … +23 | 53 | 37.5 |
+  | 2800 MHz | 001 | −41 … +14 (top: the VCO's 2814 MHz edge) | 55 | 36.8 |
+
+  The scaled width is constant to ±1 MHz (1 MHz steps), and the down/up ratio stays about 1.4–1.5 (a varactor's
+  curved C–V). So: one fixed varactor across the tank, ΔC/C ≈ 3 % at 2450 MHz, driven by the loop's control
+  voltage between its rails. Past the edges the VCO parks with that voltage pinned (§ past the pull range).
+- **0x62 r2[3:0] = a fixed binary capacitor bank on the tank (from §1/§3 data).** The field lowers the VCO by
+  26 MHz (0 → f) at 2200 MHz and by 52 MHz at 2842 MHz: a ratio of 2.0 against (2842/2200)³ = 2.16 for a fixed
+  capacitance. So it is tank capacitance (a band offset), not an I/Q phase-balance control. No bit of 0x64, 0x65
+  or 0x67 changed the image (−30 to −41 dBc) without killing reception, so the I/Q balance is probably corrected
+  digitally by the vendor calibration. The VCO runs at 1× the LO, so I and Q must come from a polyphase network or
+  similar after it.
+- **0x62 r8 bit 6 is not a second varactor (tested).** With it set the lock widths are the same (2250: 30 MHz,
+  2450: 36, 2650: 48); at 2450 the window moves down 1–3 MHz. Together with the 1 MHz lower VCO edges and the faster
+  loop, a better fit is a shift of the varactor's bias (its operating point on the C–V curve, where the gain is
+  steeper), or a loop-filter element with a side effect on the tank. Not settled.
+- **0x62 r4[3:0] = charge-pump current (fits, but not visible in phase noise; tested).** Loop speed ∝ (bits 2:0 + 1)
+  with bit 3 halving it is what a binary current DAC with a ÷2 range bit gives (bandwidth ∝ I_cp · K_vco · R). The
+  phase-noise test (COM7 CW at power step 8, C/N0 ~98 dB-Hz, 2^16 captures, captures hit by COM7's 25 ms playback
+  step rejected: 5–7 of 9–10 kept) found codes 8 (slowest), f (vendor) and 7 (fastest) within 0.4 dB in every band
+  from 3 to 700 kHz: −79.5, −89.1, −90.5, −90.4, −89.7, −92.4 dBc/Hz (3–10, 10–30, 30–100, 100–200, 200–400,
+  400–700 kHz). The combined noise of the two boards is set by something the RX charge pump does not control
+  (the transmitter's LO, or the crystal reference multiplied up), so this neither confirms nor refutes it.
+- **Other fields, by elimination:** 0x62 r10[5:4] loop-filter resistor (damping), r11 bit 5 a loop-filter capacitor
+  (overshoot vs tail), r3 bit 5 VCO core enable or bias, r0 / r11 bit 6 / r7 / r12 the cap-calibration state
+  machine; 0x63 the digital sigma-delta; 0x64 r4[3:0] LO-buffer drive or mixer bias (−4 dB noise); 0x65 r0 bit 6 the
+  LO path enable and bits 1/3 mixer leakage (DC) trims; 0x67 r36 a DC-offset DAC into the baseband amplifier and
+  r46 bit 1 a DC-loop corner or low-frequency gain.
+- **TX drift.** At power step 8 the transmitter's frequency falls ~45 Hz in the first 100 ms, faster than its die
+  temperature sensor sees (measured with a CW burst while logging the internal temperature sensor). The PA's finger array beside the VCO
+  makes direct heating of the tank the likely cause; the figure-8 coil argues against magnetic pulling.
+
 ## 4. RX LO blocks 0x64 / 0x65
 
 All 256 values of each register were tried at 2450 MHz against the 433 comb, with the carrier on and off. 64:0, 64:1 and 64:3 were later swept the same way and rechecked 3 times. The DC entries come from the DC scan (§4b), and the CW checks from `shape` with the COM7 tone.
