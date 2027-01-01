@@ -68,3 +68,13 @@ JSON inputs, which were not kept.
 |---|---|
 | `mix.py` | LO-path and pbus power-bit states: is there an unmixed RF path? |
 | `mix2.py` | LO/PLL/divider-breaking states: can the mixer switches be left closed? |
+
+## Harmonic mixing: 433 / 868 MHz and 5 GHz (findings §4e) and the second chip's VCO (§1)
+The board port comes from `RXPORT` (default COM6 or COM14). `hl.py` is the serial session and `iqcap.py` the raw 16 MS/s capture (`stream` + `hexd`) they share.
+| Script | What |
+|---|---|
+| `combcap.py` | Crystal-comb level at −n·P/6 (mod 8 MHz) for every n: which mixing responses exist |
+| `cpcorr.py` | Wi-Fi OFDM check in saved captures: lag-51 (3.2 µs) correlation of loud runs |
+| `vsweep.py` | Runs `vcof` sweeps on the direct path and logs them for `veana.py` (the second chip's VCO edges) |
+| `fivg.py` | Burst-gated 5 GHz search: Wi-Fi-like runs and their CP phase at a list of tunings |
+| `fivgn.py` | Ungated version for a busy channel: block-power percentiles and whole-capture lag-51 / lag-205 correlation with narrow lines notched, interleaved over the +14/6, +13/6 and control tunings |

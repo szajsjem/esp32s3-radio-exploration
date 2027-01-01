@@ -659,6 +659,7 @@ What each response would cover with the S3's VCO (2200–2842 MHz on COM6, §1):
 - **+1/6, divided:** 367–474 MHz, which includes 433 MHz.
 - **−3/6, divided:** 1100–1421 MHz.
 - **−11/6, divided:** 4033–5210 MHz, which includes 5 GHz Wi-Fi.
+- **+14/6, direct:** 5133–6631 MHz; **+13/6, divided:** 4767–6158 MHz. Both include 5 GHz Wi-Fi.
 
 **433 MHz through +1/6: hidden by the 2.4 GHz antenna, strong with a 433 MHz antenna.**
 - **Source:** a LilyGO T3 v1.6.1 (SX1278, with its own antenna) sending a carrier at 433.92 MHz, 2 and 8 dBm, in bursts of at most 2 s at 10% duty. An RTL-SDR confirmed the carrier.
@@ -701,7 +702,21 @@ What each response would cover with the S3's VCO (2200–2842 MHz on COM6, §1):
 - **Response check:** a +100 kHz SX step moves it by −199 kHz, a −2 response (inverted), as the C6 model says.
 - **Alongside:** the SX's 6th harmonic shows through the main path at 6(F − P/6), 29–30 dB.
 
-**Verdict:** the S3 has the C6's mixer structure. With an antenna for the band on its RF port, it receives 433 MHz through +1/6 (divided path) and 868 MHz through −2/6 (direct path). On COM6 the 2.4 GHz PCB antenna and match hid both. Sensitivity hasn't been measured: the source was a nearby SX1278 at 2 dBm. 5 GHz through −11/6 is still not shown.
+**5 GHz works through +14/6 (direct) and +13/6 (divided)** (second board with a dual-band Wi-Fi antenna on the U.FL):
+- **Why these responses:** this chip's VCO tops out at 2826 MHz (§1), so −11/6 can't reach channel 40 (it would need 2836 MHz). The same model gives n = ±14 on the direct path (n = 4a + 2b, e.g. 3V + q) and n = ±13 on the divided path (3V + q). At channel 40 (5200 MHz), they need P = 2228.571 MHz direct (`losplit 2210`, `vcohold 2229 -1 -1 2228571`) and P = 2400 MHz divided (LO 2000 MHz). Both tunings put the main response where there is no Wi-Fi.
+- **Source:** the access point on channel 40 (20 MHz) with a phone next to the board uploading steadily at about 6 MB/s.
+- **Burst gating fails under load:** the channel was busy more than half the time, so the median block power was the signal itself and almost nothing stood 6 dB above it. What works is ungated, whole-capture lag correlation at 51 samples (3.2 µs). The data symbols are 3.2 µs OFDM: the 12.8 µs (Wi-Fi 6) lag shows nothing.
+- **Level:** median block power is 25.5–26 dB (direct) and 26–27 dB (divided), against 18 dB with the direct path aimed at an empty 5300 MHz and 14 dB with the divided path at LO 1960 MHz. The controls show no 3.2 µs correlation (0.004–0.008, against 0.10).
+- **Proof of the response:** the CP correlation phase follows the LO at the rate of n, i.e. −360° × (n/6)·ΔP × 3.2 µs. Only captures free of an intermittent near-DC artifact (equal correlation at both lags, phase 0°) count.
+
+| Path | Step | Measured | Predicted for the 5 GHz response | Predicted for 2.4 GHz alternatives |
+|---|---|---|---|---|
+| Direct, +14/6 | P ± 50 kHz | +133°, +132° / −134° | ±134° | ±58° (main) |
+| Divided, +13/6 | LO ± 40 kHz | +120° / −117°, −118° | ±120° | ±46° (main), ±55° (n = 6 from channel 1) |
+
+- **Earlier attempt:** during bursty traffic (video), the same +14/6 tuning showed 51 gated Wi-Fi runs at 9.5 dB in 0.2 s, with steps of +131° / −128°.
+
+**Verdict:** the S3 has the C6's mixer structure. With an antenna for the band on its RF port, it receives 433 MHz through +1/6 (divided path), 868 MHz through −2/6 (direct path) and 5 GHz through +14/6 (direct) and +13/6 (divided). On COM6 the 2.4 GHz PCB antenna and match hid the sub-GHz responses. Sensitivity hasn't been measured: the sources were a nearby SX1278 at 2 dBm and a phone next to the board.
 
 ## 5. Clock and ADC (BBPLL 0x66, dump engine)
 
