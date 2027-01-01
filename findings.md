@@ -41,6 +41,12 @@ The 16 MS/s tap has no anti-alias filter. A tone appears at its offset from the 
 
 So the VCO itself spans **2199–2842 MHz**, and the receiver can tune **1832.5–2842 MHz**. The vendor calibration covers only about 2214–2816 MHz of it. eSpDR's board reached 2781 MHz; ESPARGOS received to 2750 but not at 2850.
 
+**A second chip runs lower** (ESP32-S3 with 8 MB PSRAM on an S3-CAM board, 2027-01-01, same `vcof` method):
+- **VCO 2171.0–2826.0 MHz:** floor at cap 17f / r2 9f (rail 2171.2), top at cap 000 / r2 80 (rail 2826.0). That is 29 MHz lower at the bottom and 15.5 MHz lower at the top than COM6, so the receiver tunes about 1809–2826 MHz there.
+- **Same register effects as COM6:** r2 97 raises the floor to 2184 MHz, r2 87 lowers the top to 2801 MHz, and 0x62 r8 bit 6 or r4 = 00 move the edges by less than 1 MHz.
+- **External confirmation of the floor:** with the VCO held at 2171.2 and 2171.5 MHz, an SX1278's 5th harmonic (434.04 / 434.10 MHz × 5, 8 dBm) appears at the predicted offset, 9.5–15 dB over the median bin against about 2 dB with the carrier off. At 2170.7 and 2169 MHz neither the harmonic nor the comb is there.
+- **Weaker comb:** on this board the comb reads only 10–20 dB near the top, so `vcoedge.py`'s 10 dB lock threshold misreads the sweep; `veana.py` (8 dB) gets it right.
+
 How the edges were measured (`vcof`, §7):
 - **Forcing:** tune with the vendor calibration near the edge, force the cap code and 0x62 r2, then move only the frequency word.
 - **Lock reference:** an always-present comb of 8 MHz-spaced RF lines (40 MHz crystal harmonics) that lands at predictable offsets, folded mod 16 MHz.
@@ -53,7 +59,7 @@ How the edges were measured (`vcof`, §7):
 - **Why `vco_extend` gets less:** the fallback in `esp_sdr` (on by default; `vcoext 0|1|2`) does set r2 bit 3. But it then picks the middle of the longest flag-in-window run of cap codes, and the flag lies (§2), so it lands on a smaller cap than 0x17f. Forcing cap 0x17f with r2 9f reaches the real floor.
 - **High end:** the vendor stops at cap 000 with the field at 7 (r2 87). Clearing the field (r2 80) gains about 26 MHz.
 - **Bias and loop bits:** none moves either end by more than about 1 MHz (§3).
-- **Sub-GHz transmitters through their harmonics works.** The 433 module's carrier (433.9115 MHz) was received at its 5th harmonic, 2169.559 MHz (divided path, 49.5 dB over the median bin), and its 6th, 2603.47 MHz (direct, 38 dB). Both appeared only with the carrier on, and they moved exactly with a 4 MHz LO change (`h433.py`). Each harmonic carries ±400 kHz of the module's spurs, multiplied up. In range: 433.05–434.79 MHz × 5 = 2165–2174 MHz and × 6 = 2598–2609 MHz; 868 MHz × 3 = 2604–2606 MHz (× 2, 1736 MHz, is below the floor). FSK deviation scales by n and phase noise by n² (+14 dB at × 5). The module was centimetres away in the cage. Real devices keep harmonics at least about 40 dB below the carrier, so expect only short range.
+- **Sub-GHz transmitters through their harmonics works.** The 433 module's carrier (433.9115 MHz) was received at its 5th harmonic, 2169.559 MHz (divided path, 49.5 dB over the median bin), and its 6th, 2603.47 MHz (direct, 38 dB). Both appeared only with the carrier on, and they moved exactly with a 4 MHz LO change (`h433.py`). Each harmonic carries ±400 kHz of the module's spurs, multiplied up. In range: 433.05–434.79 MHz × 5 = 2165–2174 MHz and × 6 = 2598–2609 MHz; 868 MHz × 3 = 2604–2606 MHz (× 2, 1736 MHz, is below the floor). FSK deviation scales by n and phase noise by n² (+14 dB at × 5). The module was centimetres away in the cage. Real devices keep harmonics at least about 40 dB below the carrier, so expect only short range. A clean source (SX1278, 2027-01-01) shows its 5th harmonic only weakly (6–11 dB at 2–8 dBm). Through the 2.4 GHz PCB antenna its fundamental does not get in through the +1/6 mixing response either, but with a 433 MHz antenna on the RF port it does, strongly (§4e).
 - **Receiving at a multiple of the LO did not work for 5 GHz Wi-Fi.** The router was on channel 104 (5520 MHz, 40 MHz wide). The tests were `bpow 2000` (a gapless 16 MS/s power record in 4 µs blocks, bursts, and folding at the 102.4 ms beacon interval) at 2760 MHz (2 × LO) and at 1840 MHz with the VCO forced to maximum capacitance (3 × LO). Off-channel controls were at 2735 MHz and 1856 MHz. All of them look alike: only 4–8 µs, 26 dB internal glitches, no burst statistics, and fold z 2.1–2.9, the same as the 97.3 ms control fold. The same method at 2450 MHz finds busy 2.4 GHz Wi-Fi: over 1000 bursts, OFDM lag correlation 0.20–0.30 against 0.11–0.14 quiet, and the beacons fold to z 6.4 against 3.4 for the control. So any 5.5 GHz signal through the 2.4 GHz antenna, match and LNA plus the mixer's LO harmonic is at least about 25 dB under what the 2.4 GHz band gives here. A second run during phone↔LAN speedtests (`wloop.py`: 113 captures over 200 s, cycling 2760, 1840 and the two controls, with the ping time to the speedtest server as the load indicator) showed no difference between loaded and light periods at any tuning (|t| ≤ 1.3 for median, mean, 1 ms variability and time over +3 dB). That puts the harmonic-path signal below about −12 dB in 16 MHz, more than 30 dB under 2.4 GHz Wi-Fi received directly.
 - **There is no sub-GHz path.** No divider was found in 0x65 or 0x64 (all values of each register), in 0x66 DIV_ADC, or in 0x62/0x63. No setting let 433.9 MHz reach the ADC unmixed. That would have shown as a tone at ±1911.5 kHz, and none ever appeared. ESPARGOS also received nothing at 1500–1800 MHz on any chip.
 
@@ -636,6 +642,66 @@ No. Nothing found bypasses the mixer.
 - **None of these bits stops the LO at a DC level:** the ones that cut the LO path park the mixer switches open, and the ones that break the PLL leave the VCO running free.
 - **No other bit stops the VCO:** every 0x62 / 0x63 / 0x65 bit was already scanned (§3, §4).
 - **A stuck LO would not help anyway.** With the switches held on, the mixer only passes what the LNA delivers at 0–20 MHz, and the LNA's 2.4 GHz-tuned load and coupling block that. 433 MHz or 2.4 GHz carriers would still be stopped by the TIA and low-pass. The only remaining mechanism would be second-order envelope detection, and the keyed 433 carrier showed none.
+
+## 4e. Harmonic mixing: 433 / 868 MHz and 5 GHz through fractions of the PLL (2027-01-01)
+
+[kbeckmann/esp32-multiband-sdr](https://github.com/kbeckmann/esp32-multiband-sdr) receives far outside 2.4 GHz on the ESP32-C6. Its mixer clocks are square waves derived from the PLL frequency P: V = 4/6·P and q = 1/6·P with the LO divider on, or q = 2/6·P with it off. Their odd harmonics make responses at n/6·P with n = 4a + b (divider on) or n = 4a + 2b (divider off), where a and b are odd harmonic numbers. A negative n gives an inverted spectrum. The C6 sets its divider with 0x62 reg 16 bit 3. The S3's 0x62 has only regs 0–12 (§3), so that register doesn't exist here. The S3 equivalent is 0x65 reg 0 bit 4, the 5/6 divider (§4).
+
+**The crystal comb shows the same structure on the S3.** A 40 MHz comb seen through response n lands at an offset of −n·P/6 (mod 8 MHz, after the 16 MS/s fold), whatever the sign of n. I took wideband 2^18-sample captures at five tunings per path and measured the comb level at every n from −24 to 24:
+
+| Path | Responses seen (dB over the median bin) | C6 model |
+|---|---|---|
+| Direct (divider off, P = LO) | n = +6 (main, ~31), n = −2 (~6) | n = 4a + 2b: +6, −2, −10, +14, … |
+| Divided (0x65:0 bit 4, LO = 5/6·P) | n = +5 (main, ~33), n = −3 (~12) | n = 4a + b: +5, +1, −3, −7, +9, −11, … |
+
+What each response would cover with the S3's VCO (2200–2842 MHz on COM6, §1):
+- **−2/6, direct:** 733–947 MHz, which includes 868 MHz.
+- **+1/6, divided:** 367–474 MHz, which includes 433 MHz.
+- **−3/6, divided:** 1100–1421 MHz.
+- **−11/6, divided:** 4033–5210 MHz, which includes 5 GHz Wi-Fi.
+
+**433 MHz through +1/6: hidden by the 2.4 GHz antenna, strong with a 433 MHz antenna.**
+- **Source:** a LilyGO T3 v1.6.1 (SX1278, with its own antenna) sending a carrier at 433.92 MHz, 2 and 8 dBm, in bursts of at most 2 s at 10% duty. An RTL-SDR confirmed the carrier.
+- **COM6, meander PCB antenna:** on the divided path at LO 2167–2173 MHz (P 2600.4–2607.6 MHz), so that 1/6·P sits about 0.1–0.7 MHz from the carrier, nothing appeared at the 1/6 offsets. The SX1278's own 5th harmonic, arriving through the main path, did show at the predicted offset (LO 2171: −1414 kHz, 6 dB at 2 dBm and 11 dB at 8 dBm).
+- **Second board, 433 MHz monopole on the RF port:** an ESP32-S3 on an S3-CAM board, with its 0 Ω antenna-select resistor moved from the PCB antenna to the U.FL socket. A passive Wi-Fi scan confirmed the move: unplugging the U.FL cost 12–18 dB afterwards and changed nothing before.
+  - **Result:** the same test receives the carrier at **53–55 dB over the median bin** (2 dBm). At LO 2167, 2169, 2171, 2173 and 2175 MHz the line sits at the predicted F − P/6, 3–7 kHz off (the two crystals' offset).
+  - **Response check:** moving the SX by +200 kHz moves the line by +199 kHz, so it is a +1 response, not inverted. Its I/Q image is 20 dB down.
+  - **Other lines:** there are lines at 5× and −3× the 1/6 beat (32–33 dB and 26–27 dB). On the divided path the SX's 5th harmonic through the main response lands at 5F − 5/6·P = 5(F − P/6), the same place as a 5th-order product of the strong 1/6 line, so the two can't be separated there. On the direct path, which has no 1/6 response, the real 5th harmonic is only about 3 dB at 2 dBm.
+- **Earlier result explained:** the overtone reception in §1 (433 module at ×5 = 2169.56 MHz) was that module's harmonic, not 1/6 mixing. Both land at the same frequency when P = 6 × 433.9 MHz, because 5/6·P = 5 × 433.9.
+
+**5 GHz through −11/6: not shown.**
+- **Set-up:** with `losplit 2400` and `vcohold 2318 000 80 <LO kHz>` (cap code 000, r2 80), the PLL locks up to about 2839 MHz: the comb reads 20–25 dB at the predicted offsets. That puts −11/6·P on 5195–5205 MHz, around a 5 GHz access point on channel 40 (5200 MHz), with a phone streaming next to the board.
+- **What appeared:** OFDM bursts carrying Wi-Fi's 3.2 µs cyclic prefix. The lag-51 correlation was 0.15–0.33, in two power classes about 9 and 20 dB over the floor.
+- **Why they aren't 5 GHz:**
+  - The CP correlation phase follows the LO at the main path's rate (n = +5), not −11. With LO steps of ±35.65 kHz, −11/6 predicts ∓90° and the main path predicts ±41°. The measured shifts were +29° and −46°, with the base tuning repeating at −50° and −51°.
+  - The same bursts appear on the direct path at the same LO, where there is no −11/6 response.
+  - This held again after the access point was forced to 20 MHz width.
+- **Other sources found** at main-path tunings of 2318–2354 MHz:
+  - An LTE-like TDD signal: 392–420 µs runs and a CP correlation at the 66.7 µs symbol lag.
+  - Pairs of 357 µs bursts with a strong DC term, i.e. a rectified out-of-band signal.
+
+**What leaks out: the 4/6 clock on the divided path.**
+- **Method:** an RTL-SDR Blog V4 Lite looked for lines at n/6·P, at three S3 tunings plus a control. Its tuner locks only to about 1850 MHz, even with the R820T VCO limit raised in librtlsdr. So the S3 was moved down to divided LO 1849–1851 MHz (P 2218.8–2221.2), which puts its main LO (n = 5) in range as a reference.
+- **Result** (31 Hz bins):
+  - **n = 5 (the main LO):** 27–28 dB over the floor.
+  - **n = 4, the V clock (4/6·P, 1479.2 / 1480.0 / 1480.8 MHz):** 24–28 dB, following the PLL at every tuning. That's only 2–4 dB under the main LO.
+  - **n = 1, 2, 3:** not seen, so at least ~20 dB lower.
+  - **Direct path (P 2216–2218):** nothing at n = 1, 2, 4 or 5. There is no reference line in range there, because the direct main LO is at 2216 MHz.
+  - **Trap:** 1480.000 MHz is also 37 × 40 MHz, a crystal line present even with the S3 tuned elsewhere (about 11 dB).
+- **Earlier attempt:** a first scan with 250 Hz bins at P ≈ 2603 / 2434 found nothing at n = 1–4.
+
+**Classic ESP32 for comparison** (ESP32-PICO-D4 on the LilyGO, read only, with the RF test mode initialised):
+- It has the same analog I2C blocks as the S3: 0x62 (host 1), 0x63 (host 0), 0x64 (host 0), 0x65 (host 4), 0x66 BBPLL (host 4), 0x67 (host 1), 0x68 (host 3), and 0x6a / 0x6b (host 2).
+- 0x65 reads 63 88 00, as on the S3. 0x64 regs 4–10 read 48 12 10 4a 84 00 ff (S3: 44 12 10 48 94 00 ff).
+- Reading them while its PHY receiver runs hangs the chip.
+- With its receiver on channels 1, 6 and 11, the SX1278 saw nothing at P/6 (402–410 MHz) down to its floor (about −114 dBm in 10.4 kHz). The S3 didn't see that chip's 2.4 GHz LO either.
+
+**868 MHz through −2/6 works too** (second board, direct path):
+- **Result:** at LO 2600, 2602 and 2604 MHz, the SX1278's 2nd harmonic (867.84 MHz) appears at −(2F − 2/6·P), i.e. −1183.6, −515.6 and +148.4 kHz. It is 40 dB over the median bin at 2 dBm.
+- **Response check:** a +100 kHz SX step moves it by −199 kHz, a −2 response (inverted), as the C6 model says.
+- **Alongside:** the SX's 6th harmonic shows through the main path at 6(F − P/6), 29–30 dB.
+
+**Verdict:** the S3 has the C6's mixer structure. With an antenna for the band on its RF port, it receives 433 MHz through +1/6 (divided path) and 868 MHz through −2/6 (direct path). On COM6 the 2.4 GHz PCB antenna and match hid both. Sensitivity hasn't been measured: the source was a nearby SX1278 at 2 dBm. 5 GHz through −11/6 is still not shown.
 
 ## 5. Clock and ADC (BBPLL 0x66, dump engine)
 
