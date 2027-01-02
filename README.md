@@ -83,6 +83,13 @@ builds on [ESPARGOS esp-sdr](https://github.com/ESPARGOS/esp-sdr). Register know
 
 ![Clocks and receive chain](img/radio_clocks.png)
 
+### ESP8266 ([§4f](findings.md))
+- **Same RF PLL registers as the S3** (0x62 VCO/cap/cal, 0x63 sigma-delta word); the calibration locks 2262–3012 MHz.
+  No divided path and no 433 MHz response.
+- The live I/Q sample sits at 0x60009830 and can be read by the CPU at 4.4–7 MS/s. A single-bit scan with the gain
+  frozen through the pbus maps DC-offset, gain and RX-off bits.
+- **Two writes hang the chip until a power cycle:** 0x68 h3 r0 = 3e and 0x6a h2 r4 = 1d.
+
 ## Repository layout
 
 | Path | What |

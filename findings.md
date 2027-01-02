@@ -718,6 +718,34 @@ What each response would cover with the S3's VCO (2200–2842 MHz on COM6, §1):
 
 **Verdict:** the S3 has the C6's mixer structure. With an antenna for the band on its RF port, it receives 433 MHz through +1/6 (divided path), 868 MHz through −2/6 (direct path) and 5 GHz through +14/6 (direct) and +13/6 (divided). On COM6 the 2.4 GHz PCB antenna and match hid the sub-GHz responses. Sensitivity hasn't been measured: the sources were a nearby SX1278 at 2 dBm and a phone next to the board.
 
+## 4f. ESP8266: the same PLL registers, no divided path (2027-01-01)
+
+A NodeMCU-style ESP8266 (26 MHz crystal) was probed with our own receive-only PlatformIO firmware (station mode, promiscuous, no connect, scan or AP; TX and BBPLL blocks never written).
+
+- **Same RF PLL layout as the S3:** block 0x62 (host 1) is the VCO / cap / cal block and 0x63 (host 0) the sigma-delta word, f = 19.5 MHz × (32 + W/65536) in r3–r5. 0x62 r0 bit7 = manual cap (r1 = cap code), r5 = calibrated cap readback, r7 = latched cal flags (bit7 done, c0 in range, d0/d8 below, e0/e8 above).
+- **VCO range:** the vendor calibration, hooked so it runs at any frequency, locks from 2262 to 3012 MHz (cap 9f to 00). The r2 extra-cap field moves the ends to 2237–3023 MHz.
+- **No divided path, no 433 response:** 0x65 r0 bit4 (the divider bit on the S3) does nothing here. With a 433.9 MHz module keyed next to the board (confirmed on an RTL-SDR every burst), neither the normal chain nor any single RX-off or gain bit let it reach the ADC.
+- **Raw I/Q:** 0x60009830 holds the live ADC sample (bits [9:0] I, [19:10] Q, 10-bit signed; negate Q for the true spectrum). There is no dump engine: a CPU loop reads it at 6.9–7.1 MS/s free-running or 4.444 MS/s paced, at 160 MHz, with no anti-alias filter.
+- **Gain freeze:** the SDK's `phy_disable_agc` only stops packet detection (it is `rom_chip_v5_disable_cca`, 0x60009b00 bit28); the AGC keeps running. Putting the pbus into debug mode (`rom_pbus_debugmode`, 0x60009b08 bit27) and forcing row 2 col 1 = 1fc, row 3 col 1 = 000, row 3 col 2 = 006 freezes the gain at max. Row 2 col 1 bits [8:3] are the main gain (1dc −3 dB, 1bc −12, 17c −20, 0fc −23 dB).
+
+**Single-bit scan** at 2414 MHz with the gain frozen for each capture, rechecked against a CW tone from an S3 (2415 MHz, weakest step, 1 s bursts, 9 s rest):
+
+| Register | Bit(s) | Effect |
+|---|---|---|
+| 0x61 h1 r0 | b4 / b5 | coarse Q / I DC-offset DAC bits (±137–139 LSB) |
+| 0x61 h1 r1 b7, r2 b7, r8 b5, r10 b4 | | smaller DC shifts (16–48 LSB) |
+| 0x61 h1 r4 | b7 (clear) | ADC output all zeros |
+| 0x61 h1 r8 | b2 | Q path broken: I/Q balance −9.5 dB, tone −10 dB |
+| 0x62 h1 r3 | b4 / b5 (clear) | LO off |
+| 0x62 h1 r3 | b3 (set) | PLL loop opens, the VCO drifts and doesn't relock until the next cal |
+| 0x63 h0 r2 | b0 | PLL out of lock (acts like a high frequency-word bit) |
+| 0x64 h0 r4 / r5 / r7 | r4 b3, b7; r5 b1; r7 b2, b3, b6 | gain steps: −8.1, −20, −15.5, −4.4, −7.9, −3 dB |
+| 0x65 h4 r0 | b5 / b6 / b7 (clear) | RX off |
+| 0x65 h4 r3 | b4 (set) | RX off |
+| 0x62 r4/r8/r10/r11, 0x65 r1/r2/r4 | all | nothing visible (a loop-speed effect would need a hop test) |
+
+**Hazards — never write these on an ESP8266:** 0x68 h3 r0 = 3e (vendor 3f) and 0x6a h2 r4 = 1d (vendor 1f) each hang the chip at once, through EN reset (esptool can't connect); only a power cycle recovers it. The 0x6a write garbles the UART first, so both blocks are on the clock side. One more hang followed a ~14-minute pbus freeze; keep the freeze to a single capture.
+
 ## 5. Clock and ADC (BBPLL 0x66, dump engine)
 
 - **Sample-rate taps:** only 80, 40 and 16 MS/s exist. DUMP_CONFIG (0x60033d90) selects bytes of a 25-byte raw bus: bytes 0–2 are 10-bit I/Q, and in receive mode the rest are constants and a flag byte. There is no filtered tap. With the TX side running, some of the "constant" bytes carry TX status. DUMP_CONFIG bit 24 is a change-triggered event-trace mode (§4c).
